@@ -44,12 +44,12 @@ func newTestServer(t *testing.T) (*Server, string) {
 func makeCluster(t *testing.T, root string) string {
 	t.Helper()
 	cluster := filepath.Join(root, "clusters", "onslaught")
-	for _, sh := range []struct{ name, master string }{{"Master", "true"}, {"Caves", "false"}} {
+	for _, sh := range []struct{ name, master, port string }{{"Master", "true", "10888"}, {"Caves", "false", "10889"}} {
 		dir := filepath.Join(cluster, sh.name)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		ini := "[SHARD]\nis_master = " + sh.master + "\n[NETWORK]\nserver_port = 10888\n"
+		ini := "[SHARD]\nis_master = " + sh.master + "\n[NETWORK]\nserver_port = " + sh.port + "\n"
 		if err := os.WriteFile(filepath.Join(dir, "server.ini"), []byte(ini), 0o644); err != nil {
 			t.Fatal(err)
 		}

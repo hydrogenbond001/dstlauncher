@@ -238,6 +238,13 @@ pre {
 #modsList input[type="checkbox"][data-mod-sel] { width: auto; margin: 0; flex: none; }
 .warn-chip { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 
+/* duplicate port hint: warns without blocking the submit button */
+input.port-conflict {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg));
+}
+p.warn { color: var(--warn); margin: -2px 0 8px; }
+
 .cfg-section { margin-bottom: 18px; }
 .cfg-section h4 { margin: 0 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .cfg-section + .cfg-section { border-top: 1px solid var(--border); padding-top: 16px; }

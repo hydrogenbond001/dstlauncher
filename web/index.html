@@ -185,8 +185,8 @@
 
       <div id="dstNew" hidden>
         <div class="row">
-          <label>名称 <input name="newName" required placeholder="新的饥荒服"></label>
-          <label>集群根目录 <input name="root" required placeholder="...\DoNotStarveTogether"></label>
+          <label>名称 <input name="newName" placeholder="留空自动命名"></label>
+          <label>集群根目录 <input name="root" placeholder="留空用默认目录"></label>
           <label>集群文件夹名 <input name="clusterName" value="Cluster_2" required></label>
         </div>
         <div class="row">
@@ -208,6 +208,11 @@
           <label>Caves 端口 <input type="number" name="cavesPort" value="10998" min="1" max="65535"></label>
           <label>master_port <input type="number" name="shardPort" value="10888" min="1" max="65535"></label>
         </div>
+        <p id="dstPortWarn" class="hint warn" hidden></p>
+        <p class="hint">端口重复只提示不拦截，可先创建再改；创建时留空：名称自动用
+          <span class="mono">服务器N</span>，根目录默认
+          <span class="mono" id="dstDefaultRootHint">数据目录/DoNotStarveTogether</span>，
+          集群文件夹被占用时自动进位。</p>
         <p class="hint">会在根目录下创建 &lt;集群文件夹名&gt;/{cluster.ini, Master, Caves}；
           token 留空可稍后补。</p>
       </div>

@@ -782,6 +782,76 @@ $('#manualModAdd').addEventListener('click', async () => {
 
 /* ---- create dialog ---- */
 
+/* ---- dst create defaults & port conflict hints ---- */
+
+let dstPorts = [];
+
+async function loadDSTPorts() {
+  try {
+    const data = await api('/api/dst/ports');
+    dstPorts = data.ports || [];
+  } catch {
+    dstPorts = [];
+  }
+}
+
+// fillDstDefaults mirrors the server-side fallbacks so the user sees the value
+// a blank field will actually get.
+async function fillDstDefaults() {
+  const el = $('#createForm').elements;
+  const root = state.root ? `${state.root}/DoNotStarveTogether` : '数据目录/DoNotStarveTogether';
+  el.root.placeholder = `留空用 ${root}`;
+  $('#dstDefaultRootHint').textContent = root;
+  const used = new Set((state.dst || []).map(d => d.name));
+  let n = 1;
+  while (used.has(`服务器${n}`)) n += 1;
+  el.newName.placeholder = `留空自动命名为 服务器${n}`;
+  await loadDSTPorts();
+  checkDstPorts();
+}
+
+function dstPortFields() {
+  const el = $('#createForm').elements;
+  const cavesOn = el.enableCaves.checked;
+  return [
+    { label: 'Master 端口', input: el.masterPort, value: Number(el.masterPort.value), on: true },
+    { label: 'Caves 端口', input: el.cavesPort, value: Number(el.cavesPort.value), on: cavesOn },
+    { label: 'master_port', input: el.shardPort, value: Number(el.shardPort.value), on: true },
+  ];
+}
+
+// checkDstPorts only paints warnings; creating is never blocked by them.
+function checkDstPorts() {
+  const warn = $('#dstPortWarn');
+  const fields = dstPortFields();
+  fields.forEach(f => f.input.classList.remove('port-conflict'));
+  if (dstMode !== 'new') {
+    warn.hidden = true;
+    warn.textContent = '';
+    return;
+  }
+  const msgs = new Set();
+  const active = fields.filter(f => f.on && Number.isInteger(f.value) && f.value > 0);
+  for (let i = 0; i < active.length; i += 1) {
+    for (let j = i + 1; j < active.length; j += 1) {
+      if (active[i].value === active[j].value) {
+        active[i].input.classList.add('port-conflict');
+        active[j].input.classList.add('port-conflict');
+        msgs.add(`${active[i].label} 与 ${active[j].label} 都是 ${active[i].value}`);
+      }
+    }
+  }
+  active.forEach(f => {
+    const hit = dstPorts.find(u => u.port === f.value);
+    if (hit) {
+      f.input.classList.add('port-conflict');
+      msgs.add(`${f.label} ${f.value} 已被「${hit.who} · ${hit.what}」使用`);
+    }
+  });
+  warn.textContent = msgs.size ? `端口重复（不影响创建，可稍后修改）：${[...msgs].join('；')}` : '';
+  warn.hidden = msgs.size === 0;
+}
+
 function markRequired(root) {
   $$('[required]', root).forEach(el => { el.dataset.required = '1'; });
 }
@@ -797,6 +867,7 @@ function setDstMode(mode) {
   $('#dstNew').hidden = mode !== 'new';
   setRequired($('#dstExisting'), mode === 'existing');
   setRequired($('#dstNew'), mode === 'new');
+  checkDstPorts();
 }
 
 function openCreate() {
@@ -811,7 +882,9 @@ function openCreate() {
     setRequired($('#dstNew'), false);
   }
   $('#createHint').textContent = '';
+  $('#dstPortWarn').hidden = true;
   $('#createDialog').showModal();
+  if (view === 'dst' && dstMode === 'new') fillDstDefaults();
 }
 
 function addProxyRow() {
@@ -933,6 +1006,15 @@ $('#createForm').addEventListener('submit', async (e) => {
 });
 
 $('#newBtn').addEventListener('click', openCreate);
+
+['masterPort', 'cavesPort', 'shardPort', 'enableCaves'].forEach(name => {
+  const input = $('#createForm').elements[name];
+  input.addEventListener('input', checkDstPorts);
+  input.addEventListener('change', checkDstPorts);
+});
+$$('.mode[data-dst-mode]').forEach(btn => btn.addEventListener('click', () => {
+  if (btn.dataset.dstMode === 'new') fillDstDefaults();
+}));
 $('#closeCreate').addEventListener('click', () => $('#createDialog').close());
 $('#addProxy').addEventListener('click', addProxyRow);
 $$('.mode[data-dst-mode]').forEach(b => b.addEventListener('click', () => setDstMode(b.dataset.dstMode)));

@@ -189,6 +189,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dst/{id}/restart", s.handleDSTRestart)
 	mux.HandleFunc("GET /api/dst/{id}/logs", s.handleDSTLogs)
 	mux.HandleFunc("GET /api/dst/{id}/status", s.handleDSTStatus)
+	mux.HandleFunc("GET /api/dst/ports", s.handleDSTPorts)
 	mux.HandleFunc("GET /api/dst/{id}/config", s.handleDSTConfigGet)
 	mux.HandleFunc("GET /api/dst/{id}/mods", s.handleModsGet)
 	mux.HandleFunc("PATCH /api/dst/{id}/mods/{mod}", s.handleModsUpdate)
@@ -850,14 +851,22 @@ func (s *Server) handleDSTCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid body: %v", err)
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		fail(w, http.StatusBadRequest, "名称不能为空")
-		return
-	}
 	mode := strings.TrimSpace(req.Mode)
 	if mode == "" {
 		mode = "existing"
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		var taken []string
+		for _, p := range s.dstStore.List() {
+			taken = append(taken, p.Name)
+		}
+		name = nextDisplayName(taken)
+	}
+	root := strings.TrimSpace(req.Root)
+	if root == "" {
+		// Blank root means "put it next to the panel data".
+		root = filepath.Join(s.paths.Root, "DoNotStarveTogether")
 	}
 	clusterDir := strings.TrimSpace(req.ClusterDir)
 	switch mode {
@@ -865,7 +874,7 @@ func (s *Server) handleDSTCreate(w http.ResponseWriter, r *http.Request) {
 	case "new":
 		dir, err := createCluster(clusterSpec{
 			DisplayName: name,
-			Root:        req.Root,
+			Root:        root,
 			ClusterName: req.ClusterName,
 			Token:       req.Token,
 			GameMode:    req.GameMode,
@@ -899,6 +908,31 @@ func (s *Server) handleDSTCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.dstView(p))
+}
+
+// handleDSTPorts lists every port already claimed by a registered DST cluster so
+// the create form can flag duplicates without blocking the user.
+func (s *Server) handleDSTPorts(w http.ResponseWriter, r *http.Request) {
+	type usedPort struct {
+		Port int    `json:"port"`
+		Who  string `json:"who"`
+		What string `json:"what"`
+		ID   string `json:"id"`
+	}
+	var out []usedPort
+	for _, p := range s.dstStore.List() {
+		if shards, err := dstpkg.DetectShards(p.ClusterDir); err == nil {
+			for _, sh := range shards {
+				if sh.Port > 0 {
+					out = append(out, usedPort{Port: sh.Port, Who: p.Name, What: sh.Name, ID: p.ID})
+				}
+			}
+		}
+		if cfg, err := dstpkg.ReadConfig(p.ClusterDir); err == nil && cfg.Cluster.MasterPort > 0 {
+			out = append(out, usedPort{Port: cfg.Cluster.MasterPort, Who: p.Name, What: "master_port", ID: p.ID})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ports": out})
 }
 
 func (s *Server) handleDSTDelete(w http.ResponseWriter, r *http.Request) {

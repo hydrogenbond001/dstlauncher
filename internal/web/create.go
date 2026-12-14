@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type clusterSpec struct {
@@ -29,7 +32,7 @@ func createCluster(spec clusterSpec) (string, error) {
 		return "", fmt.Errorf("集群根目录不能为空")
 	}
 	if name == "" {
-		return "", fmt.Errorf("集群文件夹名不能为空")
+		name = "Cluster_2"
 	}
 	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
 		return "", fmt.Errorf("集群文件夹名不能包含路径分隔符")
@@ -61,20 +64,18 @@ func createCluster(spec clusterSpec) (string, error) {
 	if spec.EnableCaves {
 		ports = append(ports, spec.CavesPort)
 	}
-	seen := map[int]bool{}
+	// Duplicate ports are surfaced as a red hint in the UI instead of blocking
+	// creation: staging several clusters and fixing the port before starting is
+	// a normal workflow. Out-of-range ports are still a hard error.
 	for _, port := range ports {
 		if port < 1 || port > 65535 {
 			return "", fmt.Errorf("端口无效: %d", port)
 		}
-		if seen[port] {
-			return "", fmt.Errorf("端口重复: %d", port)
-		}
-		seen[port] = true
 	}
 
-	clusterDir := filepath.Join(root, name)
-	if _, err := os.Stat(clusterDir); err == nil {
-		return "", fmt.Errorf("目录已存在: %s", clusterDir)
+	clusterDir, err := freeClusterDir(root, name)
+	if err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(clusterDir, 0o755); err != nil {
 		return "", err
@@ -180,4 +181,51 @@ encode_user_path = true
 func iniValue(v string) string {
 	v = strings.ReplaceAll(v, "\r", " ")
 	return strings.ReplaceAll(v, "\n", " ")
+}
+
+var trailingNumRe = regexp.MustCompile(`^(.*?)(\d*)$`)
+
+// freeClusterDir keeps the requested folder when possible and otherwise steps
+// Cluster_2 -> Cluster_3 -> ..., so clicking "新建" twice with defaults left
+// alone does not fail with 目录已存在.
+func freeClusterDir(root, name string) (string, error) {
+	first := filepath.Join(root, name)
+	if _, err := os.Stat(first); err != nil {
+		if os.IsNotExist(err) {
+			return first, nil
+		}
+		return "", err
+	}
+	m := trailingNumRe.FindStringSubmatch(name)
+	prefix, digits := name, ""
+	if m != nil {
+		prefix, digits = m[1], m[2]
+	}
+	start := 2
+	if n, err := strconv.Atoi(digits); err == nil && n > 0 {
+		start = n + 1
+	}
+	for i := start; i < start+200; i++ {
+		candidate := filepath.Join(root, fmt.Sprintf("%s%d", prefix, i))
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("根目录下没有可用的集群文件夹（%s 已被占用）", name)
+}
+
+// nextDisplayName returns the first free 服务器N label, so the name field can be
+// left blank and still produce distinguishable instances.
+func nextDisplayName(taken []string) string {
+	used := make(map[string]bool, len(taken))
+	for _, t := range taken {
+		used[strings.TrimSpace(t)] = true
+	}
+	for i := 1; i <= 500; i++ {
+		candidate := fmt.Sprintf("服务器%d", i)
+		if !used[candidate] {
+			return candidate
+		}
+	}
+	return fmt.Sprintf("服务器-%d", time.Now().Unix())
 }

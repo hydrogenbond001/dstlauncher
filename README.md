@@ -37,6 +37,10 @@
   `autoStart` 逐个拉起，可精确到单个 frpc / frps / DST 服务器。
 - **新建 DST 集群**：创建时可选“添加已有集群”或“创建新集群”，
   后者生成 `cluster.ini` / `Master` / `Caves` / `cluster_token.txt`。
+  名称留空自动用 `服务器1`、`服务器2` 依次递进；集群根目录留空默认
+  `<数据目录>/DoNotStarveTogether`；集群文件夹被占用时自动进位（Cluster_2 → Cluster_3）。
+- **端口重复提示**：新建表单会对照已有 DST 实例的分片端口与 `master_port`，
+  重复时输入框标红并在下方给出红字说明，但**不阻止创建**。
 - **DST 服务器**：只需指定集群目录，自动识别 `Master` / `Caves`；配置只读写
   常用项，不改文件结构与其它键；启动时用 steamcmd 目录自动定位 Dedicated Server，
   设置 `SteamAppId`/工作目录后直接拉起分片（无控制台窗口），停止时发送
