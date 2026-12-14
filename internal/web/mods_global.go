@@ -51,7 +51,7 @@ func (s *Server) setupState() setupPayload {
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		name := dstpkg.ModName(root, id)
+		name := dstpkg.ModNameAt(root, s.paths.Settings.SteamCmdDir, id)
 		if name == "" {
 			name = entries[id]
 		}

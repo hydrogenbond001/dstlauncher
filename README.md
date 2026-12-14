@@ -25,6 +25,16 @@
   不需要 Steam API Key 或登录；数字 ID 直接查详情）并加入下载列表（写安装目录
   `mods/dedicated_server_mods_setup.lua`）；详情 Mods 用复选框按分片启用
   （写 `modoverrides.lua`），保留已有 `configuration_options` 并自动备份。
+- **Mods 批量操作**：Mods 页可全选/多选，一次把「启用/禁用」写入 Master、Caves
+  或两者；批量走单个接口，每个分片文件只写一次（不再逐个 Mod 反复落盘）。
+- **已下载判定**：安装目录 `mods/workshop-<id>`、steamcmd 库、安装目录反推的
+  `steamapps`、`libraryfolders.vdf` 里的其它 Steam 库以及常见安装前缀都会被检查，
+  符号链接的 mods 目录同样算已下载；空目录不算。
+- **全局设置**：左下角入口，集中管理面板监听地址、启动自动打开浏览器、
+  steamcmd 目录、开机自启动与「哪些实例随面板自启」。
+- **开机自启动**：面板只注册一条系统启动项（Windows 写当前用户注册表 Run 项，
+  Linux 写 systemd 服务，root 用系统单元、普通用户用用户单元），再按实例上勾选的
+  `autoStart` 逐个拉起，可精确到单个 frpc / frps / DST 服务器。
 - **新建 DST 集群**：创建时可选“添加已有集群”或“创建新集群”，
   后者生成 `cluster.ini` / `Master` / `Caves` / `cluster_token.txt`。
 - **DST 服务器**：只需指定集群目录，自动识别 `Master` / `Caves`；配置只读写

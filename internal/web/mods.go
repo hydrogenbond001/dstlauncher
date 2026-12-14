@@ -107,7 +107,7 @@ func (s *Server) buildMods(p store.DSTProfile) modsPayload {
 	for _, id := range order {
 		item := modItem{ID: id}
 		if root != "" {
-			item.Name = dstpkg.ModName(root, id)
+			item.Name = dstpkg.ModNameAt(root, s.paths.Settings.SteamCmdDir, id)
 			item.Downloaded = modDownloaded(root, s.paths.Settings.SteamCmdDir, id)
 		}
 		if item.Name == "" {
@@ -126,19 +126,7 @@ func (s *Server) buildMods(p store.DSTProfile) modsPayload {
 }
 
 func modDownloaded(installRoot, steamDir, id string) bool {
-	dirs := []string{}
-	if installRoot != "" {
-		dirs = append(dirs, filepath.Join(installRoot, "mods", "workshop-"+id))
-	}
-	if steamDir != "" {
-		dirs = append(dirs, filepath.Join(steamDir, "steamapps", "workshop", "content", "322330", id))
-	}
-	for _, dir := range dirs {
-		if st, err := os.Stat(dir); err == nil && st.IsDir() {
-			return true
-		}
-	}
-	return false
+	return dstpkg.ModDownloaded(installRoot, steamDir, id)
 }
 
 type modUpdateRequest struct {
@@ -181,6 +169,72 @@ func (s *Server) handleModsUpdate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			fail(w, http.StatusBadRequest, "%s: %v", sh.Name, err)
 			return
+		}
+		writes = append(writes, pendingWrite{path: path, data: out})
+	}
+	if err := applyWrites(writes); err != nil {
+		fail(w, http.StatusInternalServerError, "%v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.buildMods(p))
+}
+
+type modBatchRequest struct {
+	IDs     []string `json:"ids"`
+	Enabled bool     `json:"enabled"`
+	Shards  []string `json:"shards"`
+}
+
+// handleModsBatch applies one enabled state to many mods with a single write per
+// shard file, so "全选后一键启用" does not rewrite modoverrides.lua N times.
+func (s *Server) handleModsBatch(w http.ResponseWriter, r *http.Request) {
+	p, err := s.dstInstance(r)
+	if err != nil {
+		fail(w, http.StatusNotFound, "%v", err)
+		return
+	}
+	var req modBatchRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	var ids []string
+	seen := map[string]bool{}
+	for _, raw := range req.IDs {
+		id := normalizeWorkshopID(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		fail(w, http.StatusBadRequest, "没有可应用的 Mod")
+		return
+	}
+	shards, err := s.modShards(p, req.Shards)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	writes := []pendingWrite{}
+	for _, sh := range shards {
+		path := filepath.Join(sh.Dir, dstpkg.ModOverridesFile)
+		data, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			fail(w, http.StatusBadRequest, "%s: %v", sh.Name, err)
+			return
+		}
+		out := data
+		for _, id := range ids {
+			next, err := dstpkg.EnsureMod(out, id, req.Enabled)
+			if err != nil {
+				fail(w, http.StatusBadRequest, "%s: %v", sh.Name, err)
+				return
+			}
+			out = next
 		}
 		writes = append(writes, pendingWrite{path: path, data: out})
 	}

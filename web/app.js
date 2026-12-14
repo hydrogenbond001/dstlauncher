@@ -105,6 +105,7 @@ function frpCard(p) {
       <span class="dot ${p.running ? 'on' : ''}"></span>
       <strong title="${esc(p.name)}">${esc(p.name)}</strong>
       <span class="chip">${p.kind === 'server' ? 'frps' : 'frpc'}</span>
+    ${p.autoStart ? '<span class="chip">自启</span>' : ''}
     </div>
     <div class="small muted">${meta}</div>
     ${p.binError ? `<div class="small warn">${esc(p.binError)}</div>` : ''}
@@ -121,6 +122,7 @@ function dstCard(p) {
       <span class="dot ${p.running ? 'on' : ''}"></span>
       <strong title="${esc(p.name)}">${esc(p.name)}</strong>
       <span class="chip">DST</span>
+      ${p.autoStart ? '<span class="chip">自启</span>' : ''}
     </div>
     <div class="small muted">${meta}${runningShards ? ' · 运行分片 ' + runningShards : ''}</div>
     <div class="small muted mono ellipsis" title="${esc(p.clusterDir)}">${esc(p.clusterDir)}</div>
@@ -533,16 +535,18 @@ function renderMods(data) {
     : '';
   if (!(data.mods || []).length) {
     wrap.innerHTML = warning + '<p class="empty">还没有 Mod。用右上角“Mods”搜索并加入下载列表。</p>';
+    updateModsSelCount();
     return;
   }
   wrap.innerHTML = warning + (data.mods || []).map(m => {
     const name = m.name || '未命名 Mod';
     return `<div class="mod-row">
       <div class="mod-info">
+        <input type="checkbox" data-mod-sel="${esc(m.id)}" title="选择此 Mod">
         <strong title="${esc(name)}">${esc(name)}</strong>
         <span class="mono small muted">workshop-${esc(m.id)}</span>
         <span class="chip">${m.inSetup ? '下载列表 ✓' : '下载列表 ✗'}</span>
-        <span class="chip">${m.downloaded ? '已下载' : '未下载'}</span>
+        <span class="chip ${m.downloaded ? '' : 'warn-chip'}">${m.downloaded ? '已下载' : '未下载'}</span>
       </div>
       <div class="actions">
         <label class="check-label"><span>Master</span><input type="checkbox" data-mod-enable="Master" data-id="${esc(m.id)}" ${m.masterEnabled ? 'checked' : ''} ${hasMaster ? '' : 'disabled'}></label>
@@ -550,10 +554,66 @@ function renderMods(data) {
       </div>
     </div>`;
   }).join('');
+  updateModsSelCount();
+}
+
+function modsSelectedIds() {
+  return $$('#modsList [data-mod-sel]:checked').map(cb => cb.dataset.modSel);
+}
+
+function updateModsSelCount() {
+  const boxes = $$('#modsList [data-mod-sel]');
+  const n = boxes.filter(cb => cb.checked).length;
+  const count = $('#modsSelCount');
+  if (count) count.textContent = boxes.length ? `已选 ${n} / ${boxes.length}` : '';
+  const all = $('#modsSelectAll');
+  if (all) {
+    all.checked = boxes.length > 0 && n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+  }
+  const none = n === 0;
+  $('#modsEnableSel').disabled = none;
+  $('#modsDisableSel').disabled = none;
+}
+
+// targetShards keeps bulk writes inside the shards this cluster actually has.
+function targetShards() {
+  const avail = (modsData && modsData.shards) || [];
+  const scope = $('#modsShardScope').value;
+  const wanted = scope === 'both' ? ['Master', 'Caves'] : [scope];
+  const picked = wanted.filter(s => !avail.length || avail.includes(s));
+  return picked.length ? picked : avail;
+}
+
+async function applyModsBatch(enabled) {
+  const ids = modsSelectedIds();
+  if (!ids.length) { banner('先勾选要批量处理的 Mod'); return; }
+  const shards = targetShards();
+  if (!shards.length) { banner('没有可写入的分片'); return; }
+  const buttons = [$('#modsEnableSel'), $('#modsDisableSel')];
+  buttons.forEach(b => b.disabled = true);
+  banner(`正在为 ${ids.length} 个 Mod 写入 ${shards.join('/')}…`);
+  try {
+    modsData = await api(`/api/dst/${current.id}/mods`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, enabled, shards }),
+    });
+    renderMods(modsData);
+    banner(`已${enabled ? '启用' : '禁用'} ${ids.length} 个 Mod（${shards.join('/')}），重启服务器后生效`, true);
+  } catch (err) {
+    banner('批量失败：' + err.message);
+    buttons.forEach(b => b.disabled = false);
+  }
 }
 
 $('#modsList').addEventListener('change', async (e) => {
   if (current.kind !== 'dst') return;
+  const sel = e.target.closest('[data-mod-sel]');
+  if (sel) {
+    updateModsSelCount();
+    return;
+  }
   const cb = e.target.closest('[data-mod-enable]');
   if (!cb) return;
   const id = cb.dataset.id;
@@ -574,6 +634,13 @@ $('#modsList').addEventListener('change', async (e) => {
     cb.disabled = false;
   }
 });
+
+$('#modsSelectAll').addEventListener('change', (e) => {
+  $$('#modsList [data-mod-sel]').forEach(cb => cb.checked = e.target.checked);
+  updateModsSelCount();
+});
+$('#modsEnableSel').addEventListener('click', () => applyModsBatch(true));
+$('#modsDisableSel').addEventListener('click', () => applyModsBatch(false));
 
 /* ---- global mods / Steam workshop ---- */
 
@@ -887,6 +954,120 @@ async function loadSettings() {
     banner(err.message);
   }
 }
+
+/* ---- global settings ---- */
+
+let settingsData = null;
+
+function fillSettings() {
+  if (!settingsData) return;
+  if (document.activeElement !== $('#setListen')) $('#setListen').value = settingsData.listen || '';
+  const steamInput = $('#setSteamcmd');
+  if (document.activeElement !== steamInput) steamInput.value = settingsData.steamcmdDir || '';
+  $('#setAutoOpen').checked = !!settingsData.autoOpen;
+  const launch = $('#setAutoLaunch');
+  launch.checked = !!settingsData.autoLaunch;
+  launch.disabled = !settingsData.autostartSupported;
+  const state = $('#setAutostartState');
+  if (!settingsData.autostartSupported) {
+    state.textContent = settingsData.autostartError || '当前系统不支持自动配置';
+  } else {
+    state.textContent = settingsData.autostartApplied ? '已注册' : '未注册';
+  }
+  $('#setAutostartHint').textContent = settingsData.autostartCommand
+    ? '启动命令：' + settingsData.autostartCommand
+    : 'Windows 写入当前用户注册表 Run 项；Linux 写入 systemd 服务（root 用系统服务，普通用户用用户服务）。';
+  renderSettingsInstances();
+}
+
+function renderSettingsInstances() {
+  const wrap = $('#setInstances');
+  const rows = [];
+  (state.profiles || []).forEach(p => rows.push({
+    kind: 'frp', id: p.id, name: p.name, sub: p.kind === 'server' ? 'frps' : 'frpc', autoStart: p.autoStart,
+  }));
+  (state.dst || []).forEach(p => rows.push({
+    kind: 'dst', id: p.id, name: p.name, sub: 'DST', autoStart: p.autoStart,
+  }));
+  if (!rows.length) {
+    wrap.innerHTML = '<p class="empty">还没有实例，先新建 frp 实例或 DST 服务器。</p>';
+    return;
+  }
+  wrap.innerHTML = rows.map(r => `<div class="mod-row">
+    <div class="mod-info">
+      <strong title="${esc(r.name)}">${esc(r.name)}</strong>
+      <span class="chip">${esc(r.sub)}</span>
+      <span class="mono small muted">${esc(r.id)}</span>
+    </div>
+    <div class="actions">
+      <label class="check-label"><span>自启</span><input type="checkbox" data-autostart="${esc(r.kind)}:${esc(r.id)}" ${r.autoStart ? 'checked' : ''}></label>
+    </div>
+  </div>`).join('');
+}
+
+async function openSettings() {
+  $('#settingsDialog').showModal();
+  try {
+    settingsData = await api('/api/settings');
+    await refresh(false);
+    fillSettings();
+  } catch (err) {
+    banner(err.message);
+  }
+}
+
+$('#settingsBtn').addEventListener('click', openSettings);
+$('#closeSettings').addEventListener('click', () => $('#settingsDialog').close());
+$('#saveSettings').addEventListener('click', async () => {
+  const btn = $('#saveSettings');
+  btn.disabled = true;
+  $('#settingsHint').textContent = '保存中…';
+  try {
+    settingsData = await api('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        listen: $('#setListen').value.trim(),
+        steamcmdDir: $('#setSteamcmd').value.trim(),
+        autoOpen: $('#setAutoOpen').checked,
+        autoLaunch: $('#setAutoLaunch').checked,
+      }),
+    });
+    fillSettings();
+    await refresh(false);
+    $('#settingsHint').textContent = '已保存';
+    banner('全局设置已保存', true);
+  } catch (err) {
+    $('#settingsHint').textContent = '';
+    banner('保存失败：' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Instance-level auto-start: the panel registers once with the OS, then starts
+// exactly these instances when it comes up.
+$('#setInstances').addEventListener('change', async (e) => {
+  const cb = e.target.closest('[data-autostart]');
+  if (!cb) return;
+  const [kind, id] = cb.dataset.autostart.split(':');
+  cb.disabled = true;
+  try {
+    const base = kind === 'frp' ? `/api/profiles/${id}/autostart` : `/api/dst/${id}/autostart`;
+    await api(base, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: cb.checked }),
+    });
+    await refresh(false);
+    banner(cb.checked ? `${id} 已设为随面板自启` : `${id} 已取消自启`, true);
+  } catch (err) {
+    cb.checked = !cb.checked;
+    banner(err.message);
+  } finally {
+    cb.disabled = false;
+  }
+});
 
 async function loadSteamStatus() {
   if (view !== 'dst' || stopped || steamDownloading) return;

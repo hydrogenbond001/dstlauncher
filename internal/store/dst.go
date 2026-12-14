@@ -20,7 +20,31 @@ type DSTProfile struct {
 	Name       string    `json:"name"`
 	ClusterDir string    `json:"clusterDir"`
 	LaunchArgs []string  `json:"launchArgs,omitempty"`
+	AutoStart  bool      `json:"autoStart,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// SetAutoStart persists the boot auto-start flag for one DST instance.
+func (s *DSTStore) SetAutoStart(id string, on bool) error {
+	s.mu.Lock()
+	var next *DSTProfile
+	for i := range s.list {
+		if s.list[i].ID == id {
+			next = &s.list[i]
+			break
+		}
+	}
+	if next == nil {
+		s.mu.Unlock()
+		return os.ErrNotExist
+	}
+	next.AutoStart = on
+	data, err := json.MarshalIndent(*next, "", "  ")
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(s.Dir(id), "meta.json"), append(data, '\n'))
 }
 
 type DSTStore struct {

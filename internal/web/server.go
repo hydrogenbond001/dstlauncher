@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"frpconsole/internal/app"
+	"frpconsole/internal/autostart"
 	dstpkg "frpconsole/internal/dst"
 	"frpconsole/internal/frpx"
 	"frpconsole/internal/steamcmd"
@@ -191,6 +192,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dst/{id}/config", s.handleDSTConfigGet)
 	mux.HandleFunc("GET /api/dst/{id}/mods", s.handleModsGet)
 	mux.HandleFunc("PATCH /api/dst/{id}/mods/{mod}", s.handleModsUpdate)
+	mux.HandleFunc("PATCH /api/dst/{id}/mods", s.handleModsBatch)
 	mux.HandleFunc("GET /api/mods/setup", s.handleSetupGet)
 	mux.HandleFunc("POST /api/mods/setup", s.handleSetupAdd)
 	mux.HandleFunc("DELETE /api/mods/setup/{id}", s.handleSetupRemove)
@@ -198,6 +200,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/dst/{id}/config", s.handleDSTConfigPut)
 	mux.HandleFunc("GET /api/settings", s.handleSettingsGet)
 	mux.HandleFunc("PUT /api/settings", s.handleSettingsPut)
+	mux.HandleFunc("PUT /api/profiles/{id}/autostart", s.handleProfileAutoStart)
+	mux.HandleFunc("PUT /api/dst/{id}/autostart", s.handleDSTAutoStart)
 	mux.HandleFunc("GET /api/steamcmd/status", s.handleSteamStatus)
 	mux.HandleFunc("POST /api/steamcmd/update", s.handleSteamUpdate)
 	mux.HandleFunc("POST /api/steamcmd/test", s.handleSteamCmdTest)
@@ -225,6 +229,7 @@ type profileView struct {
 	Name       string `json:"name"`
 	Kind       string `json:"kind"`
 	CreatedAt  string `json:"createdAt"`
+	AutoStart  bool   `json:"autoStart"`
 	Running    bool   `json:"running"`
 	PID        int    `json:"pid,omitempty"`
 	ConfigPath string `json:"configPath"`
@@ -240,6 +245,7 @@ func (s *Server) view(p store.Profile) profileView {
 		Name:       p.Name,
 		Kind:       p.Kind,
 		CreatedAt:  p.CreatedAt.Format(time.RFC3339),
+		AutoStart:  p.AutoStart,
 		ConfigPath: filepath.Join(s.store.Dir(p.ID), frpx.ConfigName(p.Kind)),
 	}
 	if data, err := os.ReadFile(v.ConfigPath); err == nil {
@@ -481,30 +487,72 @@ func (s *Server) handleConfigPut(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reloadError": reloadErr})
 }
 
+var errAlreadyRunning = errors.New("already running")
+
+// startProfile launches one frpc/frps instance. It is shared by the HTTP
+// handler and the boot auto-start path.
+func (s *Server) startProfile(prof store.Profile) error {
+	bin, err := s.paths.FindBin(binName(prof.Kind))
+	if err != nil {
+		return err
+	}
+	dir := s.store.Dir(prof.ID)
+	cfgPath := filepath.Join(dir, frpx.ConfigName(prof.Kind))
+	if _, err := os.Stat(cfgPath); err != nil {
+		return fmt.Errorf("缺少配置文件: %w", err)
+	}
+	proc := s.frpProc(prof.ID)
+	if proc.Running() {
+		return errAlreadyRunning
+	}
+	return proc.Start(bin, []string{"-c", cfgPath}, dir)
+}
+
+// AutoStartInstances launches every instance the user flagged as auto-start.
+// main calls it once the panel is listening, so a boot-time launch also boots
+// the selected frpc/frps/DST services.
+func (s *Server) AutoStartInstances() (started, failed []string) {
+	for _, p := range s.store.List() {
+		if !p.AutoStart {
+			continue
+		}
+		if err := s.startProfile(p); err != nil {
+			if errors.Is(err, errAlreadyRunning) {
+				continue
+			}
+			failed = append(failed, fmt.Sprintf("%s: %v", p.Name, err))
+			continue
+		}
+		started = append(started, p.Name)
+	}
+	for _, p := range s.dstStore.List() {
+		if !p.AutoStart {
+			continue
+		}
+		if err := s.startDST(p); err != nil {
+			if errors.Is(err, errAlreadyRunning) {
+				continue
+			}
+			failed = append(failed, fmt.Sprintf("%s: %v", p.Name, err))
+			continue
+		}
+		started = append(started, p.Name)
+	}
+	return started, failed
+}
+
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	prof, err := s.profile(r)
 	if err != nil {
 		fail(w, http.StatusNotFound, "%v", err)
 		return
 	}
-	bin, err := s.paths.FindBin(binName(prof.Kind))
-	if err != nil {
+	if err := s.startProfile(prof); err != nil {
+		if errors.Is(err, errAlreadyRunning) {
+			fail(w, http.StatusConflict, "already running")
+			return
+		}
 		fail(w, http.StatusBadRequest, "%v", err)
-		return
-	}
-	dir := s.store.Dir(prof.ID)
-	cfgPath := filepath.Join(dir, frpx.ConfigName(prof.Kind))
-	if _, err := os.Stat(cfgPath); err != nil {
-		fail(w, http.StatusBadRequest, "config missing: %v", err)
-		return
-	}
-	proc := s.frpProc(prof.ID)
-	if proc.Running() {
-		fail(w, http.StatusConflict, "already running")
-		return
-	}
-	if err := proc.Start(bin, []string{"-c", cfgPath}, dir); err != nil {
-		fail(w, http.StatusInternalServerError, "start: %v", err)
 		return
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -722,6 +770,7 @@ type dstView struct {
 	ClusterDir   string         `json:"clusterDir"`
 	Command      string         `json:"command"`
 	CreatedAt    string         `json:"createdAt"`
+	AutoStart    bool           `json:"autoStart"`
 	Shards       []dstShardView `json:"shards"`
 	Running      bool           `json:"running"`
 	PID          int            `json:"pid,omitempty"`
@@ -740,6 +789,7 @@ func (s *Server) dstView(p store.DSTProfile) dstView {
 		ClusterDir: p.ClusterDir,
 		Command:    s.launchCommand(p),
 		CreatedAt:  p.CreatedAt.Format(time.RFC3339),
+		AutoStart:  p.AutoStart,
 		LogPath:    filepath.Join(s.paths.Logs, "dst-"+p.ID+".log"),
 	}
 	if info, err := os.Stat(p.ClusterDir); err == nil && info.IsDir() {
@@ -920,6 +970,10 @@ func (s *Server) handleDSTStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.startDST(p); err != nil {
+		if errors.Is(err, errAlreadyRunning) {
+			fail(w, http.StatusConflict, "实例已在运行")
+			return
+		}
 		fail(w, http.StatusBadRequest, "%v", err)
 		return
 	}
@@ -1034,7 +1088,7 @@ func (s *Server) startDST(p store.DSTProfile) error {
 		return fmt.Errorf("集群目录里没有可用的世界: %s", p.ClusterDir)
 	}
 	if s.dstView(p).Running {
-		return errors.New("实例已在运行")
+		return errAlreadyRunning
 	}
 
 	ports := make([]int, 0, len(shards)+1)
@@ -1171,15 +1225,51 @@ func fail(w http.ResponseWriter, code int, format string, args ...any) {
 	writeJSON(w, code, map[string]string{"error": fmt.Sprintf(format, args...)})
 }
 
+// settingsPayload is the common-settings view used by the global settings dialog.
+type settingsPayload struct {
+	SteamCmdDir       string `json:"steamcmdDir"`
+	Listen            string `json:"listen"`
+	AutoOpen          bool   `json:"autoOpen"`
+	AutoLaunch        bool   `json:"autoLaunch"`
+	AutostartSupports bool   `json:"autostartSupported"`
+	AutostartApplied  bool   `json:"autostartApplied"`
+	AutostartCommand  string `json:"autostartCommand,omitempty"`
+	AutostartError    string `json:"autostartError,omitempty"`
+}
+
+func (s *Server) settingsPayload() settingsPayload {
+	p := settingsPayload{
+		SteamCmdDir:       s.paths.Settings.SteamCmdDir,
+		Listen:            s.paths.Settings.Listen,
+		AutoOpen:          s.paths.Settings.AutoOpen,
+		AutoLaunch:        s.paths.Settings.AutoLaunch,
+		AutostartSupports: autostart.Supported(),
+	}
+	applied, cmd, err := autostart.Enabled()
+	if err != nil {
+		p.AutostartError = err.Error()
+	}
+	p.AutostartApplied = applied
+	p.AutostartCommand = cmd
+	// Keep the stored intent in sync with reality (e.g. the user deleted the entry).
+	if err == nil && applied != s.paths.Settings.AutoLaunch {
+		s.paths.Settings.AutoLaunch = applied
+		_ = s.paths.SaveSettings()
+		p.AutoLaunch = applied
+	}
+	return p
+}
+
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
-		"steamcmdDir": s.paths.Settings.SteamCmdDir,
-	})
+	writeJSON(w, http.StatusOK, s.settingsPayload())
 }
 
 func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SteamCmdDir *string `json:"steamcmdDir"`
+		Listen      *string `json:"listen"`
+		AutoOpen    *bool   `json:"autoOpen"`
+		AutoLaunch  *bool   `json:"autoLaunch"`
 	}
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -1190,13 +1280,100 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	if req.SteamCmdDir != nil {
 		s.paths.Settings.SteamCmdDir = strings.TrimSpace(*req.SteamCmdDir)
 	}
+	if req.AutoOpen != nil {
+		s.paths.Settings.AutoOpen = *req.AutoOpen
+	}
+	listen := ""
+	if req.Listen != nil {
+		listen = strings.TrimSpace(*req.Listen)
+		if listen != "" && !validListenAddr(listen) {
+			fail(w, http.StatusBadRequest, "监听地址无效: %s（示例 127.0.0.1:7500）", listen)
+			return
+		}
+	}
+	if req.AutoLaunch != nil && *req.AutoLaunch != s.paths.Settings.AutoLaunch {
+		if *req.AutoLaunch {
+			// Pin the data root so the boot instance reads this very panel's data.
+			if err := autostart.Enable("--data", s.paths.Root); err != nil {
+				fail(w, http.StatusBadRequest, "开启开机自启动失败: %v", err)
+				return
+			}
+		} else if err := autostart.Disable(); err != nil {
+			fail(w, http.StatusBadRequest, "取消开机自启动失败: %v", err)
+			return
+		}
+		s.paths.Settings.AutoLaunch = *req.AutoLaunch
+	}
+	if listen != "" {
+		s.paths.Settings.Listen = listen
+	}
 	if err := s.paths.SaveSettings(); err != nil {
 		fail(w, http.StatusInternalServerError, "save settings: %v", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{
-		"steamcmdDir": s.paths.Settings.SteamCmdDir,
-	})
+	writeJSON(w, http.StatusOK, s.settingsPayload())
+}
+
+// validListenAddr guards against writing an unusable listen address to disk.
+func validListenAddr(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return false
+	}
+	if host != "" && host != "0.0.0.0" && host != "*" && net.ParseIP(host) == nil {
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleProfileAutoStart(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	if _, ok := s.store.Get(id); !ok {
+		fail(w, http.StatusNotFound, "实例 %q 不存在", id)
+		return
+	}
+	if err := s.store.SetAutoStart(id, req.Enabled); err != nil {
+		fail(w, http.StatusInternalServerError, "保存失败: %v", err)
+		return
+	}
+	prof, _ := s.store.Get(id)
+	writeJSON(w, http.StatusOK, s.view(prof))
+}
+
+func (s *Server) handleDSTAutoStart(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	if _, ok := s.dstStore.Get(id); !ok {
+		fail(w, http.StatusNotFound, "DST 实例 %q 不存在", id)
+		return
+	}
+	if err := s.dstStore.SetAutoStart(id, req.Enabled); err != nil {
+		fail(w, http.StatusInternalServerError, "保存失败: %v", err)
+		return
+	}
+	p, _ := s.dstStore.Get(id)
+	writeJSON(w, http.StatusOK, s.dstView(p))
 }
 
 func (s *Server) handleSteamStatus(w http.ResponseWriter, r *http.Request) {

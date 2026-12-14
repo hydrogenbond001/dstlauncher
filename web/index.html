@@ -20,6 +20,7 @@
     <div class="sidebar-foot">
       <div id="root" class="small muted"></div>
       <div id="listen" class="small muted"></div>
+      <button id="settingsBtn" class="ghost">全局设置</button>
       <button id="quitPanel" class="ghost danger">退出面板</button>
     </div>
   </aside>
@@ -92,6 +93,17 @@
           <div class="tab-body" id="tab-mods" hidden>
             <div class="actions">
               <span class="hint">下载列表由右上角 Mods 管理；这里勾选每个分片是否启用，重启服务器后生效</span>
+            </div>
+            <div class="actions mods-tools">
+              <label class="check-label"><input type="checkbox" id="modsSelectAll"> <span>全选</span></label>
+              <select id="modsShardScope" class="compact">
+                <option value="both">Master + Caves</option>
+                <option value="Master">仅 Master</option>
+                <option value="Caves">仅 Caves</option>
+              </select>
+              <button type="button" id="modsEnableSel" class="primary">启用所选</button>
+              <button type="button" id="modsDisableSel" class="ghost">禁用所选</button>
+              <span id="modsSelCount" class="hint"></span>
             </div>
             <div id="modsList"></div>
           </div>
@@ -206,6 +218,43 @@
       <span id="createHint" class="hint"></span>
     </div>
   </form>
+</dialog>
+
+<dialog id="settingsDialog">
+  <div class="dialog-head">
+    <h2>全局设置</h2>
+    <button type="button" id="closeSettings" class="ghost" aria-label="关闭">×</button>
+  </div>
+
+  <div class="row">
+    <label>面板监听地址 <input id="setListen" placeholder="127.0.0.1:7500"></label>
+    <label>steamcmd 目录 <input id="setSteamcmd" placeholder="/opt/steamcmd"></label>
+  </div>
+  <p class="hint">监听地址改成 0.0.0.0:7500 可从局域网访问；改动在面板重启后生效。</p>
+
+  <div class="row">
+    <label class="check-label"><input type="checkbox" id="setAutoOpen"> <span>启动面板时自动打开浏览器</span></label>
+  </div>
+
+  <div class="panel-head">
+    <h3>开机自启动</h3>
+    <span id="setAutostartState" class="hint"></span>
+  </div>
+  <div class="row">
+    <label class="check-label"><input type="checkbox" id="setAutoLaunch"> <span>随系统启动面板</span></label>
+  </div>
+  <p class="hint" id="setAutostartHint">Windows 写入当前用户注册表 Run 项；Linux 写入 systemd 服务。</p>
+
+  <div class="panel-head">
+    <h3>自启动的服务</h3>
+    <span class="hint">勾选后随面板启动一起拉起</span>
+  </div>
+  <div id="setInstances"></div>
+
+  <div class="actions dialog-actions">
+    <button type="button" id="saveSettings" class="primary">保存设置</button>
+    <span id="settingsHint" class="hint"></span>
+  </div>
 </dialog>
 
 <dialog id="globalModsDialog">

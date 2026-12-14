@@ -263,8 +263,21 @@ func WriteFileBackup(path string, data []byte) error {
 }
 
 func ModName(installRoot, id string) string {
-	path := filepath.Join(installRoot, "mods", "workshop-"+id, "modinfo.lua")
-	data, err := os.ReadFile(path)
+	return modNameIn(filepath.Join(installRoot, "mods", "workshop-"+id))
+}
+
+// ModNameAt resolves the display name from any location the mod was found in.
+func ModNameAt(installRoot, steamCmdDir, id string) string {
+	if dir := ModDir(installRoot, steamCmdDir, id); dir != "" {
+		if name := modNameIn(dir); name != "" {
+			return name
+		}
+	}
+	return ModName(installRoot, id)
+}
+
+func modNameIn(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "modinfo.lua"))
 	if err != nil {
 		return ""
 	}

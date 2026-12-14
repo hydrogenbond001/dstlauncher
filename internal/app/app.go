@@ -14,6 +14,8 @@ type Settings struct {
 	Listen      string `json:"listen"`
 	AutoOpen    bool   `json:"autoOpen"`
 	SteamCmdDir string `json:"steamcmdDir,omitempty"`
+	// AutoLaunch mirrors the OS boot entry (registry Run key / systemd unit).
+	AutoLaunch bool `json:"autoLaunch,omitempty"`
 }
 
 // Paths is the portable layout rooted at the directory holding the executable.

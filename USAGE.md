@@ -112,12 +112,48 @@ data/logs/panel.log             面板自身日志
     `mods/dedicated_server_mods_setup.lua`；
   - “移出”从下载列表删除；
   - 服务器下次启动时自动下载这些 Mod。
-- **详情 → Mods** 只控制启用：
-  - 每个 Mod 有 Master / Caves 复选框；
+- **详情 → Mods** 控制启用：
+  - 每个 Mod 有 Master / Caves 复选框，可逐个切换；
+  - 顶部工具条支持**批量操作**：勾选“全选”或用每行的选择框挑几个，
+    选“Master + Caves / 仅 Master / 仅 Caves”，点“启用所选 / 禁用所选”，
+    一次请求写完（每个分片文件只写一次，不再一个个点）；
+  - 批量范围会自动收敛到该集群真实存在的分片；
   - 勾选写入对应分片的 `modoverrides.lua`，已有配置项原样保留；
   - 修改前自动备份 `.bak-时间`，改完需重启服务器。
+- **“已下载”判定**：以下位置都会查，避免“实际能用却显示未下载”：
+  安装目录 `mods/workshop-<id>`（含符号链接）、配置的 steamcmd 目录、
+  从安装目录反推的 `steamapps`、`libraryfolders.vdf` 登记的其它 Steam 库、
+  以及系统常见 Steam 前缀；目录需含 `modinfo.lua` 或至少一个文件才算下好。
 - 结果显示大小、订阅数（元数据接口限流时可能只有标题）；搜索失败会提示网络问题。
 - 下载仍走官方机制：写入 `dedicated_server_mods_setup.lua`，服务器下次启动时下载。
+
+### 全局设置（左下角）
+
+侧栏底部「全局设置」集中了跨实例的常用项：
+
+| 项目 | 说明 |
+| --- | --- |
+| 面板监听地址 | 写入 `data/panel.json`；改成 `0.0.0.0:7500` 可局域网访问，**重启面板后生效**（会校验地址格式） |
+| 启动面板时自动打开浏览器 | 对应 `autoOpen` |
+| steamcmd 目录 | 与 DST 顶部横栏同一份配置 |
+| 随系统启动面板 | 注册/注销**一条**系统启动项 |
+| 自启动的服务 | 逐个实例勾选，决定面板启动时拉起哪些 frpc / frps / DST 服务器 |
+
+开机自启动的机制：
+
+- **只注册一条系统启动项**，实例清单存在各自的 `meta.json`（`autoStart` 字段），
+  所以随时增删改都不用再碰系统配置；
+- Windows：写当前用户的注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，
+  不需要管理员权限；
+- Linux：root 身份写 `/etc/systemd/system/frp-console.service`（`multi-user.target`），
+  普通用户写 `~/.config/systemd/user/frp-console.service`；生成后用
+  `systemd-analyze verify` 可检查通过，`Restart=on-failure` 会在崩溃后 5 秒重试；
+- 启动命令固定带 `--no-open`（开机不弹浏览器）与 `--data <数据目录>`；
+- 面板启动时会把勾选的实例逐个拉起，结果写进面板日志：
+  `auto-started: <名称>` / `auto-start failed: <名称>: <原因>`，不会因某个实例失败而中断；
+- 若系统里没有 `systemctl`（或 macOS），对话框会显示“当前系统不支持自动配置”，
+  开关置灰，可手动把面板加入该系统的自启方式；
+- 面板会回读系统真实状态：如果手动删了注册表项 / unit 文件，`autoLaunch` 会自动校正为关闭。
 
 ### steamcmd 更新服务端
 

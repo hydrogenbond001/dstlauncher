@@ -32,7 +32,7 @@ import (
 //go:embed web
 var assets embed.FS
 
-var version = "0.6.6"
+var version = "0.6.7"
 
 func main() {
 	var (
@@ -127,6 +127,16 @@ func main() {
 	log.Printf("root: %s", paths.Root)
 	log.Printf("data: %s", paths.Data)
 	log.Printf("panel:    %s", url)
+	// Instances flagged as auto-start come up with the panel, which itself can be
+	// registered as a boot entry from the global settings dialog.
+	if started, failed := srv.AutoStartInstances(); len(started) > 0 || len(failed) > 0 {
+		if len(started) > 0 {
+			log.Printf("auto-started: %s", strings.Join(started, ", "))
+		}
+		for _, f := range failed {
+			log.Printf("auto-start failed: %s", f)
+		}
+	}
 	if paths.Settings.AutoOpen && !*noOpen {
 		if err := openBrowser(url); err != nil {
 			log.Printf("open browser: %v (open %s manually)", err, url)

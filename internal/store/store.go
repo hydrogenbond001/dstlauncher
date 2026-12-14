@@ -18,7 +18,31 @@ type Profile struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Kind      string    `json:"kind"` // "client" or "server"
+	AutoStart bool      `json:"autoStart,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// SetAutoStart persists the boot auto-start flag for one profile.
+func (s *Store) SetAutoStart(id string, on bool) error {
+	s.mu.Lock()
+	var next *Profile
+	for i := range s.list {
+		if s.list[i].ID == id {
+			next = &s.list[i]
+			break
+		}
+	}
+	if next == nil {
+		s.mu.Unlock()
+		return os.ErrNotExist
+	}
+	next.AutoStart = on
+	data, err := json.MarshalIndent(*next, "", "  ")
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(s.Dir(id), "meta.json"), append(data, '\n'))
 }
 
 type Store struct {

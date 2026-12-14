@@ -232,6 +232,12 @@ pre {
 .mod-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .mod-info strong { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* mods bulk toolbar */
+.mods-tools { justify-content: flex-start; gap: 10px; }
+.mods-tools select.compact { width: auto; min-width: 132px; padding: 5px 8px; }
+#modsList input[type="checkbox"][data-mod-sel] { width: auto; margin: 0; flex: none; }
+.warn-chip { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+
 .cfg-section { margin-bottom: 18px; }
 .cfg-section h4 { margin: 0 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .cfg-section + .cfg-section { border-top: 1px solid var(--border); padding-top: 16px; }
