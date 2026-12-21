@@ -29,9 +29,10 @@ Ctrl+C 会停止所有实例并退出。
 ### 首次运行生成
 
 ```text
-data/panel.json            监听地址、是否自动开浏览器
+data/panel.json            监听地址、是否自动开浏览器、steamcmd 目录
 data/bin/frpc, data/bin/frps         从 exe 内释放，可手工替换
 data/profiles/<id>/             每个实例的配置与元数据
+data/steamcmd/                  steamcmd 未配置时的默认目录（点“下载 steamcmd”时创建）
 data/logs/<id>.log              实例输出
 data/logs/panel.log             面板自身日志
 ```
@@ -86,10 +87,37 @@ data/logs/panel.log             面板自身日志
 > 本机已有一个系统级 frps 在跑（7000 端口、`/opt/frp_0.71.1_linux_amd64`）时，
 > 面板里再建 frps 实例必须换 bindPort，或先停掉系统实例再由面板接管。
 
+### 导入已有 TOML
+
+已经手写好 `frpc.toml` / `frps.toml`（或从别处拷来）时，不必照表单重填：
+
+1. “新建 frp 实例”顶部切到 **导入已有 TOML**；
+2. 选 **类型**（frpc / frps），点“TOML 文件”选本地文件（内容读进下方文本框，
+   **不会改动原文件**），或直接把内容粘进文本框；
+3. 名称可留空：依次取 **文件名**（`frpc-dst.toml` → `frpc-dst`）、
+   `导入 frpc N` / `导入 frps N`；
+4. “缺少 webServer 时自动补充”默认勾选：若原配置没有 `webServer.port`，
+   会在**第一个表头之前**插入
+
+   ```toml
+   # added by frp-console on import (dashboard + status API)
+   webServer.addr = "127.0.0.1"
+   webServer.port = 7400        # frps 默认 7500，都会跳过已占用/被占端口
+   webServer.user = "admin"
+   webServer.password = "<随机>"
+   store.path = "./frpc.store.json"   # 仅 frpc
+   ```
+
+   取消勾选则原样导入（但面板就打不开该实例的 dashboard、也读不到状态，会给出提示）；
+5. 点“创建”：先按顶层键判定类型（把 frps 文件选成 frpc 会直接说明该切哪个类型），
+   再跑 `frpc|frps verify`，**校验失败不留半成品**（目录回滚）。
+
+提示：导入的 `webServer.password` 会显示在创建后的提示条与配置页 TOML 里，可随时改。
+
 ## 4. 创建 DST 服务器
 
-左侧切到 **DST 服务器**。顶部横栏先填 **steamcmd 目录**（保存一次即可），
-右侧是“新建 DST 服务器”。
+左侧切到 **DST 服务器**。顶部横栏的 **steamcmd 目录** 已经填好默认值
+`<数据目录>/steamcmd`（想放到别处再改，改完点“保存”），右侧是“新建 DST 服务器”。
 
 创建 DST 服务器有两种模式：
 
@@ -137,6 +165,29 @@ data/logs/panel.log             面板自身日志
 - 结果显示大小、订阅数（元数据接口限流时可能只有标题）；搜索失败会提示网络问题。
 - 下载仍走官方机制：写入 `dedicated_server_mods_setup.lua`，服务器下次启动时下载。
 
+### 游戏内控制台（详情 → 日志）
+
+DST 专用服务端从**标准输入**读 Lua 指令，面板复用了“停止”用的那条 stdin 管道，
+在详情 → **日志** 页下方提供一个小终端窗口：
+
+| 元素 | 说明 |
+|---|---|
+| 分片下拉 | 选 Master / Caves；留空默认 Master（没有 Master 就用唯一的分片） |
+| 常用指令 | `c_save()`、`c_isclear()`、`c_shutdown(true)`、`c_shutdown(false)`；含 `c_shutdown` 的先二次确认 |
+| 输入框 | Enter 发送，↑ / ↓ 翻历史；一次只接受一条指令（含换行会被拒绝），上限 512 字符 |
+| 输出区 | 每 1.5s 增量拉取该分片的输出（内存环形缓冲保留最近 400 行），发送的指令以 `>` 回显 |
+| 清屏 | 只清窗口，不动日志文件 |
+
+要点：
+
+- 只有**该分片正在运行**才能发指令：停止时 POST 返回「Master 未在运行」，
+  轮询用的 GET 返回 `running:false` 加原因，窗口不会报错刷屏；
+- 指令等价于在服务器控制台里敲（`c_save()` 立即存档；`c_shutdown(true)` 存档并退出，
+  与点“停止”同一条路径，`c_shutdown(false)` 不存档）；
+- 输出取自该分片子进程的 stdout/stderr，与“启动日志”同源但独立游标，
+  切换分片或重启实例都会重置；
+- 面板只监听 `127.0.0.1`，这个终端因此也只限本机使用。
+
 ### 全局设置（左下角）
 
 侧栏底部「全局设置」集中了跨实例的常用项：
@@ -145,7 +196,7 @@ data/logs/panel.log             面板自身日志
 | --- | --- |
 | 面板监听地址 | 写入 `data/panel.json`；改成 `0.0.0.0:7500` 可局域网访问，**重启面板后生效**（会校验地址格式） |
 | 启动面板时自动打开浏览器 | 对应 `autoOpen` |
-| steamcmd 目录 | 与 DST 顶部横栏同一份配置 |
+| steamcmd 目录 | 与 DST 顶部横栏同一份配置；留空即用默认 `<数据目录>/steamcmd` |
 | 随系统启动面板 | 注册/注销**一条**系统启动项 |
 | 自启动的服务 | 逐个实例勾选，决定面板启动时拉起哪些 frpc / frps / DST 服务器 |
 
@@ -169,8 +220,9 @@ data/logs/panel.log             面板自身日志
 
 DST 顶部横栏：
 
-1. 填 steamcmd 目录，点“保存”；目录为空时可直接点“下载 steamcmd”，
-   已有 `steamcmd.exe` / `steamcmd.sh` 则不会重复下载；
+1. 直接点“下载 steamcmd”即可——未填目录时默认用 `<数据目录>/steamcmd`
+   （输入框提示会显示具体路径），下载后“保存”可改到别处；
+   目录里已有 `steamcmd.exe` / `steamcmd.sh` 则不会重复下载；
 2. 点“更新服务端”执行
    `+login anonymous +app_update 343050 validate +quit`；
 3. 状态栏显示“更新中… Ns”，下方小日志实时滚动；出现 `Success!` 即成功。
@@ -238,6 +290,7 @@ http://127.0.0.1:<面板端口>/static/
 - **状态**：进程 running/pid/启动时间/最后错误；frpc 额外展示 `/api/status`
   （每个代理 running/error），frps 展示 `/api/v2/proxies`。
   面板端口或密码不对时显示 `adminError`。DST 只显示进程状态与工作目录/命令。
+- **DST 额外有游戏内控制台**：就在日志页下方，见上文「游戏内控制台（详情 → 日志）」。
 
 ## 9. 退出与单实例
 
@@ -306,3 +359,8 @@ VERSION=0.2.1 ./build.sh
 - 面板与 dashboard 都只绑定 `127.0.0.1`；不要做公网反向代理。
 - dashboard 密码明文存在 `data/profiles/<id>/frpc.toml`，注意本机权限。
 - `POST /api/quit` 无鉴权，但仅回环可达；它等价于“停止一切并退出”。
+- `POST /api/dst/{id}/console` 会在游戏服务端里执行 Lua，同样仅回环可达：
+  能打开本机面板的人就等于拥有服务器控制台。
+- 导入 TOML 不改你选的原始文件，只在 `data/profiles/<id>/` 下另存副本；
+  若原配置的 `webServer.addr` 是非回环地址、或干脆没写（frp 默认监听所有网卡），
+  创建时会给出提示。
