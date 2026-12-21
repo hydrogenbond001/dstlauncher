@@ -14,6 +14,9 @@ let stopped = false;
 let steamBusy = false;
 let steamLogDismissed = false;
 let steamDownloading = false;
+// steamLogFollow pins the steamcmd log to its bottom; it resets whenever a new
+// update starts so the first lines are visible but manual scrolling sticks.
+let steamLogFollow = true;
 let logViews = {};
 let logSourcesSig = "";
 let logForceBottom = false;
@@ -1373,14 +1376,17 @@ async function loadSteamStatus() {
     status.title = '';
     if (st.running) {
       steamLogDismissed = false;
-      status.textContent = `更新中… ${st.elapsed || 0}s`;
+      const stage = st.phase || '更新';
+      const label = st.rounds && st.round > 0 ? `第 ${st.round}/${st.rounds} 轮 ${stage}` : stage;
+      status.textContent = `${label}中… ${st.elapsed || 0}s`;
       status.classList.add('warn');
+      status.title = '首次运行会先让 SteamCMD 自我更新，随后自动续跑下载';
     } else if (st.success) {
       status.classList.add('ok-text');
       if (steamLogDismissed) {
-        status.textContent = 'Success! 更新完成';
+        status.textContent = '更新完成，服务端已就绪';
       } else {
-        status.textContent = 'Success! 更新完成（点击关闭日志）';
+        status.textContent = '更新完成，服务端已就绪（点击关闭日志）';
         status.classList.add('clickable');
         status.title = '点击关闭日志窗口';
       }
@@ -1402,9 +1408,11 @@ async function loadSteamStatus() {
     const log = $('#steamLog');
     const lines = st.lines || [];
     if (lines.length && !steamLogDismissed) {
+      const wasHidden = log.hidden;
       log.hidden = false;
       log.textContent = lines.join('\n');
-      log.scrollTop = log.scrollHeight;
+      // Follow the tail unless the user scrolled up to read older output.
+      if (steamLogFollow || wasHidden) log.scrollTop = log.scrollHeight;
     } else if (steamLogDismissed) {
       log.hidden = true;
     }
@@ -1447,7 +1455,7 @@ $('#steamStatus').addEventListener('click', async () => {
   $('#steamLog').hidden = true;
   status.classList.remove('clickable');
   status.title = '';
-  status.textContent = 'Success! 更新完成';
+  status.textContent = '更新完成，服务端已就绪';
 });
 
 $('#downloadSteamcmd').addEventListener('click', async () => {
@@ -1477,11 +1485,18 @@ $('#downloadSteamcmd').addEventListener('click', async () => {
   }
 });
 
+// A manual scroll decides whether the pane keeps following the tail.
+$('#steamLog').addEventListener('scroll', () => {
+  const log = $('#steamLog');
+  steamLogFollow = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+});
+
 $('#updateSteamcmd').addEventListener('click', async () => {
-  if (!confirm('将运行 steamcmd 更新 343050（可能较久，期间请勿关闭），继续？')) return;
+  if (!confirm('将运行 steamcmd 更新 343050（首次会先让它自我更新，可能较久，期间请勿关闭），继续？')) return;
   try {
     steamBusy = true;
     steamLogDismissed = false;
+    steamLogFollow = true;
     $('#steamLog').hidden = false;
     $('#steamLog').textContent = '等待 steamcmd 启动...';
     await api('/api/steamcmd/update', { method: 'POST' });

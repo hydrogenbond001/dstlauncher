@@ -94,7 +94,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .steam-bar input { width: 300px; }
 .hint.ok-text { color: var(--ok); }
 .hint.clickable { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-pre.steam-log { min-height: 0; max-height: 150px; margin-bottom: 14px; font-size: 11.5px; }
+pre.steam-log { min-height: 0; max-height: 280px; margin-bottom: 14px; font-size: 11.5px; }
 .banner {
   border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
   background: color-mix(in srgb, var(--danger) 9%, var(--surface));

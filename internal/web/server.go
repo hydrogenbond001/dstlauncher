@@ -40,19 +40,111 @@ type steamJob struct {
 	logFile  *os.File
 	pending  string
 	cancel   context.CancelFunc
+	round    int    // current round of steamcmd, 1-based
+	rounds   int    // rounds planned for this run
+	phase    string // short label shown in the status line
+}
+
+// steamcmd keeps its own progress lines terminated by \r only, so a first-time
+// install would look frozen. Lines are capped to keep memory sane.
+const (
+	steamLines      = 600
+	steamSnapLines  = 200
+	steamMaxRounds  = 3
+	steamBootWindow = 5 * time.Minute
+)
+
+func (j *steamJob) note(format string, args ...any) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.addLocked(fmt.Sprintf(format, args...))
+}
+
+// setRound publishes the current round so the status line can show progress.
+func (j *steamJob) setRound(round int, phase string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.round = round
+	j.phase = phase
+}
+
+// setCancel stores the active round's cancel func so quitting the panel stops
+// only that round, letting the runner classify the interruption.
+func (j *steamJob) setCancel(fn context.CancelFunc) {
+	j.mu.Lock()
+	j.cancel = fn
+	j.mu.Unlock()
+}
+
+func (j *steamJob) clearCancel() {
+	j.mu.Lock()
+	j.cancel = nil
+	j.mu.Unlock()
+}
+
+func (j *steamJob) lineCount() int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return len(j.lines)
+}
+
+// sawSuccessSince scans only the lines produced after idx, so a previous round's
+// Success! cannot vouch for the current one.
+func (j *steamJob) sawSuccessSince(idx int) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, line := range j.lines[min(idx, len(j.lines)):] {
+		if strings.Contains(line, "Success!") {
+			return true
+		}
+	}
+	return false
+}
+
+func (j *steamJob) flushPending() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.pending != "" {
+		j.addLocked(j.pending)
+		j.pending = ""
+	}
 }
 
 func (j *steamJob) addLocked(line string) {
 	j.lines = append(j.lines, line)
-	if len(j.lines) > 300 {
-		j.lines = j.lines[len(j.lines)-300:]
+	if len(j.lines) > steamLines {
+		j.lines = j.lines[len(j.lines)-steamLines:]
 	}
 	if j.logFile != nil {
 		_, _ = j.logFile.WriteString(line + "\n")
 	}
 }
 
-func (j *steamJob) finish(err error) {
+// begin starts a job, or reports false when one is already running.
+func (j *steamJob) begin(logFile *os.File, rounds int, phase string) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.running {
+		return false
+	}
+	j.running = true
+	j.success = false
+	j.errMsg = ""
+	j.started = time.Now()
+	j.finished = time.Time{}
+	j.lines = nil
+	j.pending = ""
+	j.round = 0
+	j.rounds = rounds
+	j.phase = phase
+	j.logFile = logFile
+	return true
+}
+
+// finish ends the whole run. installed wins over the Success! marker: a
+// first-time run often loses that line because SteamCMD restarts itself after
+// its own update, which also truncates what we captured.
+func (j *steamJob) finish(err error, installed bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.pending != "" {
@@ -61,6 +153,7 @@ func (j *steamJob) finish(err error) {
 	}
 	j.running = false
 	j.finished = time.Now()
+	j.phase = ""
 	if j.logFile != nil {
 		_ = j.logFile.Close()
 		j.logFile = nil
@@ -69,13 +162,24 @@ func (j *steamJob) finish(err error) {
 		j.errMsg = err.Error()
 		return
 	}
+	sawSuccess := false
 	for _, line := range j.lines {
 		if strings.Contains(line, "Success!") {
-			j.success = true
-			return
+			sawSuccess = true
+			break
 		}
 	}
-	j.errMsg = "命令结束，但没有看到 Success!，请查看日志"
+	switch {
+	case installed:
+		j.success = true
+		if !sawSuccess {
+			j.addLocked("已在目录里检测到 Dedicated Server，按安装成功处理（首次运行时 SteamCMD 会自我更新并重启，Success! 那行常常丢在旧进程里）")
+		}
+	case sawSuccess:
+		j.success = true
+	default:
+		j.errMsg = "命令结束，但目录里仍没有 Dedicated Server，也没看到 Success!，可再点一次继续（steamcmd 会断点续传）"
+	}
 }
 
 func (j *steamJob) reset() error {
@@ -90,6 +194,9 @@ func (j *steamJob) reset() error {
 	j.finished = time.Time{}
 	j.lines = nil
 	j.pending = ""
+	j.round = 0
+	j.rounds = 0
+	j.phase = ""
 	return nil
 }
 
@@ -108,9 +215,16 @@ func (j *steamJob) snapshot() map[string]any {
 	if !j.finished.IsZero() {
 		out["finishedAt"] = j.finished.Format(time.RFC3339)
 	}
+	if j.phase != "" {
+		out["phase"] = j.phase
+	}
+	if j.rounds > 0 {
+		out["round"] = j.round
+		out["rounds"] = j.rounds
+	}
 	start := 0
-	if len(j.lines) > 60 {
-		start = len(j.lines) - 60
+	if len(j.lines) > steamSnapLines {
+		start = len(j.lines) - steamSnapLines
 	}
 	out["lines"] = append([]string(nil), j.lines[start:]...)
 	return out
@@ -124,12 +238,15 @@ func (w steamWriter) Write(p []byte) (int, error) {
 	defer j.mu.Unlock()
 	j.pending += string(p)
 	for {
-		i := strings.IndexByte(j.pending, '\n')
+		i := strings.IndexAny(j.pending, "\n\r")
 		if i < 0 {
 			break
 		}
 		line := strings.TrimRight(j.pending[:i], "\r")
 		j.pending = j.pending[i+1:]
+		if line == "" {
+			continue // steamcmd pads with bare \r between progress updates
+		}
 		j.addLocked(line)
 	}
 	return len(p), nil
@@ -1457,45 +1574,11 @@ func (s *Server) handleSteamUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
-	j := s.steam
-	j.mu.Lock()
-	if j.running {
-		j.mu.Unlock()
-		fail(w, http.StatusConflict, "steamcmd 正在更新")
+	if err := s.startSteamUpdate(exe, dir); err != nil {
+		fail(w, http.StatusConflict, "%v", err)
 		return
 	}
-	logPath := filepath.Join(s.paths.Logs, "steamcmd.log")
-	lf, _ := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	j.running = true
-	j.success = false
-	j.errMsg = ""
-	j.started = time.Now()
-	j.finished = time.Time{}
-	j.lines = nil
-	j.pending = ""
-	j.logFile = lf
-	j.addLocked("=== steamcmd update " + time.Now().Format(time.RFC3339) + " ===")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	j.cancel = cancel
-	j.mu.Unlock()
-
-	cmd := unit.CommandContext(ctx, exe, []string{"+login", "anonymous", "+app_update", "343050", "validate", "+quit"}, dir)
-	writer := steamWriter{job: j}
-	cmd.Stdout = writer
-	cmd.Stderr = writer
-	if err := cmd.Start(); err != nil {
-		cancel()
-		j.finish(err)
-		fail(w, http.StatusBadRequest, "steamcmd 启动失败: %v", err)
-		return
-	}
-	go func() {
-		err := cmd.Wait()
-		cancel()
-		j.finish(err)
-	}()
-	writeJSON(w, http.StatusOK, j.snapshot())
+	writeJSON(w, http.StatusOK, s.steam.snapshot())
 }
 
 func (s *Server) handleSteamCmdTest(w http.ResponseWriter, r *http.Request) {
