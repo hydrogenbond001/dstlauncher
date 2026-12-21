@@ -255,6 +255,111 @@ func WebAuth(cfg []byte) (port int, user, pass string) {
 	return port, user, pass
 }
 
+// GuessKind infers "client" or "server" from the top-level keys a config uses,
+// so picking the wrong type while importing fails with a clear message instead
+// of a confusing frp error. It returns "" when it cannot decide.
+func GuessKind(cfg []byte) string {
+	var hasBind, hasServerAddr, hasProxy bool
+	section := ""
+	for _, raw := range strings.Split(string(cfg), "\n") {
+		line := strings.TrimSpace(stripComment(raw))
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			name := strings.Trim(strings.Trim(line, "[]"), " ")
+			if name == "proxies" {
+				hasProxy = true
+			}
+			section = name
+			continue
+		}
+		if section != "" {
+			continue // keys inside [webServer] say nothing about the kind
+		}
+		key, _, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "bindPort":
+			hasBind = true
+		case "serverAddr":
+			hasServerAddr = true
+		}
+	}
+	switch {
+	case hasBind && !hasServerAddr && !hasProxy:
+		return "server"
+	case hasServerAddr || hasProxy:
+		return "client"
+	}
+	return ""
+}
+
+// WithWebServer appends the dashboard block an imported config is missing, so
+// the instance still gets status, proxy listing and the one-click dashboard.
+// frpc additionally needs store.path for the dashboard's own proxy editor.
+//
+// TOML scopes every key after a table header, so the block goes before the
+// first [[proxies]]/[webServer] section instead of blindly at the end.
+func WithWebServer(cfg []byte, kind string, port int, user, pass string) []byte {
+	if user == "" {
+		user = "admin"
+	}
+	var block strings.Builder
+	block.WriteString("# added by frp-console on import (dashboard + status API)\n")
+	block.WriteString("webServer.addr = \"127.0.0.1\"\n")
+	fmt.Fprintf(&block, "webServer.port = %d\n", port)
+	fmt.Fprintf(&block, "webServer.user = %s\n", quote(user))
+	fmt.Fprintf(&block, "webServer.password = %s\n", quote(pass))
+	if kind == "client" {
+		block.WriteString("store.path = \"./frpc.store.json\"\n")
+	}
+
+	lines := strings.Split(strings.ReplaceAll(string(cfg), "\r\n", "\n"), "\n")
+	at := len(lines)
+	for i, raw := range lines {
+		if line := strings.TrimSpace(stripComment(raw)); strings.HasPrefix(line, "[") {
+			at = i
+			break
+		}
+	}
+	out := make([]string, 0, len(lines)+8)
+	out = append(out, lines[:at]...)
+	out = append(out, "", block.String())
+	out = append(out, lines[at:]...)
+	return []byte(strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n")
+}
+
+// WebBind returns the address the dashboard binds. An empty result means the
+// config leaves webServer.addr unset, so frp binds every interface.
+func WebBind(cfg []byte) string {
+	section := ""
+	for _, raw := range strings.Split(string(cfg), "\n") {
+		line := strings.TrimSpace(stripComment(raw))
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			section = strings.Trim(strings.Trim(line, "[]"), " ")
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if section != "" {
+			key = section + "." + key
+		}
+		if key == "webServer.addr" {
+			return unquote(strings.TrimSpace(val))
+		}
+	}
+	return ""
+}
+
 var adminClient = &http.Client{Timeout: 4 * time.Second}
 
 // Admin calls frp's local admin API, e.g. GET /api/status.

@@ -174,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/quit", s.handleQuit)
 	mux.HandleFunc("GET /api/state", s.handleState)
 	mux.HandleFunc("POST /api/profiles", s.handleCreate)
+	mux.HandleFunc("POST /api/profiles/import", s.handleProfileImport)
 	mux.HandleFunc("DELETE /api/profiles/{id}", s.handleDelete)
 	mux.HandleFunc("GET /api/profiles/{id}/config", s.handleConfigGet)
 	mux.HandleFunc("PUT /api/profiles/{id}/config", s.handleConfigPut)
@@ -188,6 +189,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dst/{id}/stop", s.handleDSTStop)
 	mux.HandleFunc("POST /api/dst/{id}/restart", s.handleDSTRestart)
 	mux.HandleFunc("GET /api/dst/{id}/logs", s.handleDSTLogs)
+	mux.HandleFunc("GET /api/dst/{id}/console", s.handleDSTConsoleTail)
+	mux.HandleFunc("POST /api/dst/{id}/console", s.handleDSTConsoleSend)
 	mux.HandleFunc("GET /api/dst/{id}/status", s.handleDSTStatus)
 	mux.HandleFunc("GET /api/dst/ports", s.handleDSTPorts)
 	mux.HandleFunc("GET /api/dst/{id}/config", s.handleDSTConfigGet)
@@ -1262,6 +1265,7 @@ func fail(w http.ResponseWriter, code int, format string, args ...any) {
 // settingsPayload is the common-settings view used by the global settings dialog.
 type settingsPayload struct {
 	SteamCmdDir       string `json:"steamcmdDir"`
+	SteamCmdDefault   string `json:"defaultSteamcmdDir"`
 	Listen            string `json:"listen"`
 	AutoOpen          bool   `json:"autoOpen"`
 	AutoLaunch        bool   `json:"autoLaunch"`
@@ -1274,6 +1278,7 @@ type settingsPayload struct {
 func (s *Server) settingsPayload() settingsPayload {
 	p := settingsPayload{
 		SteamCmdDir:       s.paths.Settings.SteamCmdDir,
+		SteamCmdDefault:   s.paths.SteamCmd,
 		Listen:            s.paths.Settings.Listen,
 		AutoOpen:          s.paths.Settings.AutoOpen,
 		AutoLaunch:        s.paths.Settings.AutoLaunch,
@@ -1298,6 +1303,15 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.settingsPayload())
 }
 
+// resolveSteamDir keeps a user-picked path and falls back to <data>/steamcmd
+// when the field is cleared, so SteamCMD always has a home next to the panel.
+func (s *Server) resolveSteamDir(dir string) string {
+	if dir = strings.TrimSpace(dir); dir != "" {
+		return dir
+	}
+	return s.paths.SteamCmd
+}
+
 func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SteamCmdDir *string `json:"steamcmdDir"`
@@ -1312,7 +1326,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.SteamCmdDir != nil {
-		s.paths.Settings.SteamCmdDir = strings.TrimSpace(*req.SteamCmdDir)
+		s.paths.Settings.SteamCmdDir = s.resolveSteamDir(*req.SteamCmdDir)
 	}
 	if req.AutoOpen != nil {
 		s.paths.Settings.AutoOpen = *req.AutoOpen
@@ -1523,8 +1537,9 @@ func (s *Server) handleSteamInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := strings.TrimSpace(req.Dir)
 	if dir == "" {
-		fail(w, http.StatusBadRequest, "steamcmd 目录不能为空")
-		return
+		// Fresh install: the field is prefilled with <data>/steamcmd, but a blank
+		// submit is accepted and falls back to that default instead of erroring.
+		dir = s.paths.SteamCmd
 	}
 	path, already, err := steamcmd.Install(dir)
 	if err != nil {
@@ -1541,5 +1556,6 @@ func (s *Server) handleSteamInstall(w http.ResponseWriter, r *http.Request) {
 		"already":     already,
 		"path":        path,
 		"steamcmdDir": dir,
+		"usedDefault": strings.TrimSpace(req.Dir) == "",
 	})
 }

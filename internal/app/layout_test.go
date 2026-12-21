@@ -58,10 +58,37 @@ func TestInitFreshLayout(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "data", "panel.json")); err != nil {
 		t.Errorf("missing panel.json: %v", err)
 	}
+	if want := filepath.Join(root, "data", "steamcmd"); p.Settings.SteamCmdDir != want {
+		t.Errorf("SteamCmdDir = %q, want first-run default %q", p.Settings.SteamCmdDir, want)
+	}
 	if entries, err := os.ReadDir(root); err != nil {
 		t.Fatal(err)
 	} else if len(entries) != 1 || entries[0].Name() != "data" {
 		t.Errorf("root entries = %v, want only data", entries)
+	}
+}
+
+// SteamCMD must default to a folder inside the portable data dir, while an
+// explicitly stored path wins over it.
+func TestSettingsSteamCmdDirDefault(t *testing.T) {
+	fresh := t.TempDir()
+	p, err := Init(fresh)
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if p.Settings.SteamCmdDir != p.SteamCmd {
+		t.Fatalf("SteamCmdDir = %q, want default %q", p.Settings.SteamCmdDir, p.SteamCmd)
+	}
+
+	chosen := t.TempDir()
+	mustMkdir(t, filepath.Join(chosen, "data"))
+	mustWrite(t, filepath.Join(chosen, "data", "panel.json"), `{"listen":"127.0.0.1:7600","steamcmdDir":"/srv/steamcmd"}`)
+	q, err := Init(chosen)
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if q.Settings.SteamCmdDir != "/srv/steamcmd" {
+		t.Fatalf("SteamCmdDir = %q, want stored value", q.Settings.SteamCmdDir)
 	}
 }
 

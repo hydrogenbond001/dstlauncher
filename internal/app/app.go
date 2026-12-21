@@ -27,6 +27,7 @@ type Settings struct {
 //	<root>/data/dst/<id>/{meta.json, config/}
 //	<root>/data/logs/<id>.log, dst-<id>.log
 //	<root>/data/bin/frpc(.exe), frps(.exe)
+//	<root>/data/steamcmd/       SteamCMD + DST server (default install location)
 type Paths struct {
 	Root     string
 	Data     string
@@ -34,6 +35,9 @@ type Paths struct {
 	DST      string
 	Logs     string
 	Bin      string
+	// SteamCmd is the portable default for the SteamCMD directory, so a
+	// first-time DST user only has to click "下载 steamcmd".
+	SteamCmd string
 
 	Settings     Settings
 	settingsPath string
@@ -58,6 +62,7 @@ func Init(root string) (*Paths, error) {
 		DST:          filepath.Join(data, "dst"),
 		Logs:         filepath.Join(data, "logs"),
 		Bin:          filepath.Join(data, "bin"),
+		SteamCmd:     filepath.Join(data, "steamcmd"),
 		settingsPath: filepath.Join(data, "panel.json"),
 	}
 	for _, dir := range []string{p.Profiles, p.DST, p.Logs, p.Bin} {
@@ -80,6 +85,12 @@ func Init(root string) (*Paths, error) {
 		}
 	} else {
 		return nil, err
+	}
+	// An empty steamcmdDir means "never chosen": fall back to the folder inside
+	// data/ so a first-time DST user can download SteamCMD without typing a
+	// path. Saving a value (see PUT /api/settings) pins that choice instead.
+	if p.Settings.SteamCmdDir == "" {
+		p.Settings.SteamCmdDir = p.SteamCmd
 	}
 	return p, nil
 }

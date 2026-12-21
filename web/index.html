@@ -114,6 +114,28 @@
               <span id="logSources" class="log-sources"></span>
             </div>
             <pre id="logText"></pre>
+
+            <div class="dst-console" id="dstConsole" hidden>
+              <div class="actions console-head">
+                <h4>游戏内控制台</h4>
+                <select id="consoleShard" class="compact"></select>
+                <button type="button" id="consoleClear" class="ghost">清屏</button>
+                <span id="consoleState" class="hint"></span>
+              </div>
+              <pre id="consoleOut" class="console-out"></pre>
+              <div class="actions console-quick">
+                <button type="button" class="ghost" data-cmd="c_save()">c_save()</button>
+                <button type="button" class="ghost" data-cmd="c_isclear()">c_isclear()</button>
+                <button type="button" class="ghost warn-chip" data-cmd="c_shutdown(true)">c_shutdown(true)</button>
+                <button type="button" class="ghost warn-chip" data-cmd="c_shutdown(false)">c_shutdown(false)</button>
+              </div>
+              <div class="actions console-send">
+                <input id="consoleInput" placeholder="该分片的 Lua 控制台指令，例如 c_save()">
+                <button type="button" id="consoleSend" class="primary">发送</button>
+              </div>
+              <p class="hint">指令写入分片标准输入（与“停止”用的同一条通道），回复来自它的输出；
+                Enter 发送，↑ / ↓ 翻历史。<span class="mono">c_shutdown()</span> 会关闭服务器。</p>
+            </div>
           </div>
 
           <div class="tab-body" id="tab-status" hidden>
@@ -133,6 +155,11 @@
     </div>
 
     <div id="frpFields">
+      <div class="mode-switch">
+        <button type="button" class="mode active" data-frp-mode="form">表单创建</button>
+        <button type="button" class="mode" data-frp-mode="import">导入已有 TOML</button>
+      </div>
+
       <div class="row">
         <label>名称 <input name="name" required placeholder="dst-tunnel"></label>
         <label>类型
@@ -143,29 +170,44 @@
         </label>
       </div>
 
-      <div id="clientFields">
-        <div class="row">
-          <label>serverAddr <input name="serverAddr" value="127.0.0.1"></label>
-          <label>serverPort <input type="number" name="serverPort" value="7000" min="1" max="65535"></label>
-          <label>token <input name="token" type="password"></label>
-          <label>面板端口 <input type="number" name="webPort" value="7400" min="1" max="65535"></label>
-          <label>面板密码 <input name="webPass" id="webPass"></label>
+      <div id="frpForm">
+        <div id="clientFields">
+          <div class="row">
+            <label>serverAddr <input name="serverAddr" value="127.0.0.1"></label>
+            <label>serverPort <input type="number" name="serverPort" value="7000" min="1" max="65535"></label>
+            <label>token <input name="token" type="password"></label>
+            <label>面板端口 <input type="number" name="webPort" value="7400" min="1" max="65535"></label>
+            <label>面板密码 <input name="webPass" id="webPass"></label>
+          </div>
+          <div class="proxy-head">
+            <span>代理</span>
+            <button type="button" id="addProxy" class="ghost">+ 添加代理</button>
+          </div>
+          <div id="proxies"></div>
         </div>
-        <div class="proxy-head">
-          <span>代理</span>
-          <button type="button" id="addProxy" class="ghost">+ 添加代理</button>
+
+        <div id="serverFields" hidden>
+          <div class="row">
+            <label>bindPort <input type="number" name="bindPort" value="7000" min="1" max="65535"></label>
+            <label>token <input name="tokenS" type="password"></label>
+            <label>面板端口 <input type="number" name="webPortS" value="7500" min="1" max="65535"></label>
+            <label>面板密码 <input name="webPassS" id="webPassS"></label>
+            <label>allowPorts <input name="allowPorts" placeholder="80,10000-12000"></label>
+          </div>
         </div>
-        <div id="proxies"></div>
       </div>
 
-      <div id="serverFields" hidden>
+      <div id="frpImport" hidden>
         <div class="row">
-          <label>bindPort <input type="number" name="bindPort" value="7000" min="1" max="65535"></label>
-          <label>token <input name="tokenS" type="password"></label>
-          <label>面板端口 <input type="number" name="webPortS" value="7500" min="1" max="65535"></label>
-          <label>面板密码 <input name="webPassS" id="webPassS"></label>
-          <label>allowPorts <input name="allowPorts" placeholder="80,10000-12000"></label>
+          <label>TOML 文件 <input type="file" id="importFile" accept=".toml,.conf,.txt,text/plain"></label>
+          <label class="check-label"><input type="checkbox" id="importFillWeb" checked> <span>缺少 webServer 时自动补充</span></label>
         </div>
+        <textarea id="importText" spellcheck="false" placeholder="粘贴 frpc.toml / frps.toml 全文，或选择上面的文件"></textarea>
+        <p id="importWarn" class="hint warn" hidden></p>
+        <p class="hint">名称留空时依次取文件名、<span class="mono">导入 frpc N</span>；内容先跑
+          <span class="mono">frpc|frps verify</span>，通过才会创建实例，不改动原文件。</p>
+        <p class="hint">勾选自动补充时，若原配置没有 <span class="mono">webServer</span>，会在末尾追加
+          回环地址的 dashboard（随机密码，创建后可在配置页看到）。</p>
       </div>
     </div>
 
@@ -233,9 +275,10 @@
 
   <div class="row">
     <label>面板监听地址 <input id="setListen" placeholder="127.0.0.1:7500"></label>
-    <label>steamcmd 目录 <input id="setSteamcmd" placeholder="/opt/steamcmd"></label>
+    <label>steamcmd 目录 <input id="setSteamcmd" placeholder="留空使用默认目录"></label>
   </div>
   <p class="hint">监听地址改成 0.0.0.0:7500 可从局域网访问；改动在面板重启后生效。</p>
+  <p class="hint">steamcmd 目录留空时默认使用数据目录下的 <span class="mono">data/steamcmd</span><span id="setSteamcmdDefault"></span>。</p>
 
   <div class="row">
     <label class="check-label"><input type="checkbox" id="setAutoOpen"> <span>启动面板时自动打开浏览器</span></label>

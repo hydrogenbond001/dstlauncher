@@ -180,6 +180,10 @@ func slug(name string) string {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_':
 			b.WriteRune(r)
 			lastDash = false
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			// Keep non-ASCII letters so 导入测试 does not collapse to "profile".
+			b.WriteRune(r)
+			lastDash = false
 		case unicode.IsSpace(r), r == '-', r == '.':
 			if !lastDash && b.Len() > 0 {
 				b.WriteByte('-')
@@ -188,8 +192,10 @@ func slug(name string) string {
 		}
 	}
 	out := strings.Trim(b.String(), "-")
-	if len(out) > 40 {
-		out = strings.Trim(out[:40], "-")
+	// Trim by runes: cutting at 40 bytes could split a CJK character and leave an
+	// invalid directory name.
+	if runes := []rune(out); len(runes) > 40 {
+		out = strings.Trim(string(runes[:40]), "-")
 	}
 	if out == "" {
 		out = "profile"

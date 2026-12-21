@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -25,6 +26,82 @@ type Proc struct {
 	startedAt time.Time
 	exitAt    time.Time
 	lastErr   string
+	out       *tail
+}
+
+// tail is a bounded line ring of the child's recent output. The DST console
+// window polls it, so a command's reply does not depend on re-reading logs.
+type tail struct {
+	mu    sync.Mutex
+	lines []tailLine
+	buf   string
+	seq   uint64
+}
+
+type tailLine struct {
+	seq  uint64
+	text string
+}
+
+const (
+	// The console window only needs recent output, not the whole log file.
+	tailLines   = 400
+	tailPending = 8 << 10
+)
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf += string(p)
+	for {
+		i := strings.IndexByte(t.buf, '\n')
+		if i < 0 {
+			break
+		}
+		t.pushLocked(strings.TrimRight(t.buf[:i], "\r"))
+		t.buf = t.buf[i+1:]
+	}
+	// Progress bars print with \r only; never let the partial line grow.
+	if len(t.buf) > tailPending {
+		t.pushLocked(t.buf)
+		t.buf = ""
+	}
+	return len(p), nil
+}
+
+func (t *tail) pushLocked(line string) {
+	t.seq++
+	t.lines = append(t.lines, tailLine{seq: t.seq, text: line})
+	if over := len(t.lines) - tailLines; over > 0 {
+		t.lines = t.lines[over:]
+	}
+}
+
+// Since returns the lines after seq plus the newest sequence number. A seq of 0
+// (or a cursor already dropped) yields the last few lines as context.
+func (t *tail) Since(seq uint64) ([]string, uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	latest := t.seq
+	var out []string
+	for _, l := range t.lines {
+		if l.seq > seq {
+			out = append(out, l.text)
+		}
+	}
+	if seq == 0 && len(out) > 20 {
+		out = out[len(out)-20:]
+	}
+	return out, latest
+}
+
+// reset drops the ring when a new child starts, so the console never replays
+// output from a previous run.
+func (t *tail) reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.lines = nil
+	t.buf = ""
 }
 
 type Status struct {
@@ -36,7 +113,7 @@ type Status struct {
 }
 
 func New(logPath string) *Proc {
-	return &Proc{logPath: logPath}
+	return &Proc{logPath: logPath, out: &tail{}}
 }
 
 func (p *Proc) Start(bin string, args []string, dir string) error {
@@ -59,10 +136,17 @@ func (p *Proc) StartEnv(bin string, args []string, dir string, extraEnv []string
 	}
 	fmt.Fprintf(lf, "\n=== start %s: %s %v (cwd=%s) ===\n", time.Now().Format(time.RFC3339), filepath.Base(bin), args, dir)
 
+	if p.out == nil {
+		p.out = &tail{}
+	}
+	// A fresh run must not replay the previous run's console output.
+	p.out.reset()
+	tee := io.MultiWriter(lf, p.out)
+
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Stdout = lf
-	cmd.Stderr = lf
+	cmd.Stdout = tee
+	cmd.Stderr = tee
 	if len(extraEnv) > 0 {
 		cmd.Env = append(os.Environ(), extraEnv...)
 	}
@@ -150,6 +234,15 @@ func (p *Proc) Running() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.running
+}
+
+// Tail returns the child's output lines after seq plus the newest cursor, which
+// the caller passes back on the next poll (0 means "give me recent context").
+func (p *Proc) Tail(seq uint64) ([]string, uint64) {
+	if p.out == nil {
+		return nil, 0
+	}
+	return p.out.Since(seq)
 }
 
 func (p *Proc) Status() Status {

@@ -157,7 +157,8 @@ $('#list').addEventListener('click', async (e) => {
         logOffset = 0;
         logForceBottom = true;
         $('#logText').textContent = '';
-        if (!$('#tab-logs').hidden) startLogs();
+        resetConsole();
+        if (!$('#tab-logs').hidden) { startLogs(); startConsole(); }
       }
     }
     await refresh();
@@ -193,6 +194,7 @@ const TABS_FRP = [['config', '配置'], ['logs', '日志'], ['status', '状态']
 const TABS_DST = [['config', '配置'], ['mods', 'Mods'], ['logs', '日志'], ['status', '状态']];
 let modsData = null;
 let dstMode = 'existing';
+let frpMode = 'form';
 
 async function openDetail(kind, id) {
   const item = listFor(kind === 'frp' ? 'frp' : 'dst').find(x => x.id === id);
@@ -214,6 +216,7 @@ async function openDetail(kind, id) {
   if (kind === 'frp') {
     $('#frpConfig').hidden = false;
     $('#dstConfig').hidden = true;
+    $('#dstConsole').hidden = true;
     $('#configText').value = '';
     $('#configPath').textContent = '';
     try {
@@ -228,6 +231,8 @@ async function openDetail(kind, id) {
     $('#dstConfig').hidden = false;
     logSource = ((item.shards || []).find(s => s.isMaster) || {}).name || 'launcher';
     renderLogSources(item);
+    resetConsole();
+    renderConsole(item);
     try {
       await loadDstConfig(id);
     } catch (err) {
@@ -251,7 +256,10 @@ function syncDetail() {
     dash.hidden = true;
     dash.dataset.url = '';
   }
-  if (current.kind === 'dst') renderLogSources(item);
+  if (current.kind === 'dst') {
+    renderLogSources(item);
+    renderConsole(item);
+  }
 }
 
 function buildTabs(kind) {
@@ -270,9 +278,11 @@ function switchTab(name) {
   });
   if (name === 'logs') {
     startLogs();
+    if (current.kind === 'dst') startConsole();
   } else {
     saveLogView();
     stopLogs();
+    stopConsole();
   }
   if (name === 'mods') loadMods();
   if (name === 'status') loadStatus();
@@ -281,6 +291,7 @@ function switchTab(name) {
 function closeDetail() {
   current = { kind: null, id: null };
   stopLogs();
+  stopConsole();
   $('#detail').hidden = true;
   $('#placeholder').hidden = false;
 }
@@ -381,6 +392,130 @@ async function loadStatus() {
     $('#statusText').textContent = String(err.message);
   }
 }
+
+/* ---- DST in-game console ---- */
+
+let consoleShard = '';
+let consoleSeq = 0;
+let consoleTimer = null;
+let consoleHistory = [];
+let consoleHistoryIdx = -1;
+
+function renderConsole(item) {
+  const box = $('#dstConsole');
+  const shards = item.shards || [];
+  if (current.kind !== 'dst' || !shards.length) {
+    box.hidden = true;
+    return;
+  }
+  if (!shards.some(s => s.name === consoleShard)) {
+    const master = shards.find(s => s.isMaster) || shards[0];
+    consoleShard = master.name;
+  }
+  $('#consoleShard').innerHTML = shards.map(s =>
+    `<option value="${esc(s.name)}" ${s.name === consoleShard ? 'selected' : ''}>${esc(s.name)}</option>`
+  ).join('');
+  box.hidden = false;
+}
+
+// resetConsole clears the cursor and the pane; a fresh run must not show the
+// previous run's replies.
+function resetConsole() {
+  consoleSeq = 0;
+  consoleShard = '';
+  $('#consoleOut').textContent = '';
+}
+
+function startConsole() {
+  stopConsole();
+  pollConsole();
+  consoleTimer = setInterval(pollConsole, 1500);
+}
+
+function stopConsole() {
+  if (consoleTimer) {
+    clearInterval(consoleTimer);
+    consoleTimer = null;
+  }
+}
+
+async function pollConsole() {
+  if (current.kind !== 'dst' || $('#tab-logs').hidden) return;
+  try {
+    const res = await api(`/api/dst/${current.id}/console?shard=${encodeURIComponent(consoleShard)}&since=${consoleSeq}`);
+    appendConsole(res.lines || []);
+    if (typeof res.next === 'number') consoleSeq = res.next;
+    const state = $('#consoleState');
+    state.textContent = res.running ? '已连接' : (res.message || '未在运行');
+    state.classList.toggle('warn', !res.running);
+  } catch {
+    // panel may be shutting down
+  }
+}
+
+function appendConsole(lines) {
+  if (!lines.length) return;
+  const out = $('#consoleOut');
+  const nearBottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
+  out.textContent += lines.join('\n') + '\n';
+  if (nearBottom) out.scrollTop = out.scrollHeight;
+}
+
+async function sendConsole(command) {
+  if (current.kind !== 'dst') return;
+  const text = String(command ?? $('#consoleInput').value).trim();
+  if (!text) return;
+  if (/c_shutdown/i.test(text) && !confirm('这条指令会关闭该分片，确定发送？')) return;
+  const btn = $('#consoleSend');
+  btn.disabled = true;
+  try {
+    await api(`/api/dst/${current.id}/console`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shard: consoleShard, command: text }),
+    });
+    appendConsole([`> ${text}`]);
+    $('#consoleOut').scrollTop = $('#consoleOut').scrollHeight;
+    if (!consoleHistory.length || consoleHistory[consoleHistory.length - 1] !== text) {
+      consoleHistory.push(text);
+      if (consoleHistory.length > 50) consoleHistory.shift();
+    }
+    consoleHistoryIdx = consoleHistory.length;
+    $('#consoleInput').value = '';
+    if (!consoleTimer) startConsole();
+  } catch (err) {
+    banner('指令发送失败：' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('#consoleSend').addEventListener('click', () => sendConsole());
+$('#consoleClear').addEventListener('click', () => { $('#consoleOut').textContent = ''; });
+$('#consoleShard').addEventListener('change', (e) => {
+  consoleShard = e.target.value;
+  consoleSeq = 0;
+  $('#consoleOut').textContent = '';
+  if ($('#tab-logs') && !$('#tab-logs').hidden) startConsole();
+});
+$$('.console-quick [data-cmd]').forEach(b => b.addEventListener('click', () => sendConsole(b.dataset.cmd)));
+$('#consoleInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    sendConsole();
+    return;
+  }
+  if (!consoleHistory.length) return;
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    consoleHistoryIdx = Math.max(0, consoleHistoryIdx - 1);
+    $('#consoleInput').value = consoleHistory[consoleHistoryIdx];
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    consoleHistoryIdx = Math.min(consoleHistory.length - 1, consoleHistoryIdx + 1);
+    $('#consoleInput').value = consoleHistory[consoleHistoryIdx];
+  }
+});
 
 /* ---- frp config ---- */
 
@@ -870,6 +1005,39 @@ function setDstMode(mode) {
   checkDstPorts();
 }
 
+function setFrpMode(mode) {
+  frpMode = mode;
+  $$('.mode[data-frp-mode]').forEach(b => b.classList.toggle('active', b.dataset.frpMode === mode));
+  $('#frpForm').hidden = mode !== 'form';
+  $('#frpImport').hidden = mode !== 'import';
+  // Importing may leave 名称 blank (the panel derives it); the form cannot.
+  $('#createForm').elements.name.required = mode === 'form';
+  showImportWarn('');
+}
+
+function showImportWarn(text) {
+  const el = $('#importWarn');
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+$('#importFile').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  if (file.size > 512 * 1024) {
+    showImportWarn(`文件过大（${Math.round(file.size / 1024)}KB，上限 512KB）`);
+    e.target.value = '';
+    return;
+  }
+  const text = await file.text();
+  $('#importText').value = text;
+  showImportWarn('');
+  const nameInput = $('#createForm').elements.name;
+  if (!nameInput.value.trim()) {
+    nameInput.placeholder = `留空用 ${file.name.replace(/\.[^.]+$/, '')}`;
+  }
+});
+
 function openCreate() {
   $('#createTitle').textContent = view === 'frp' ? '新建 frp 实例' : '新建 DST 服务器';
   $('#frpFields').hidden = view !== 'frp';
@@ -881,6 +1049,7 @@ function openCreate() {
     setRequired($('#dstExisting'), false);
     setRequired($('#dstNew'), false);
   }
+  if (view === 'frp') setFrpMode(frpMode);
   $('#createHint').textContent = '';
   $('#dstPortWarn').hidden = true;
   $('#createDialog').showModal();
@@ -938,7 +1107,28 @@ $('#createForm').addEventListener('submit', async (e) => {
   try {
     $('#createHint').textContent = '创建中…';
     let created;
-    if (view === 'frp') {
+    let warnings = [];
+    if (view === 'frp' && frpMode === 'import') {
+      const content = $('#importText').value;
+      if (!content.trim()) {
+        showImportWarn('先粘贴 TOML 内容，或选择一个 .toml 文件');
+        $('#createHint').textContent = '';
+        return;
+      }
+      const file = $('#importFile').files[0];
+      created = await api('/api/profiles/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: el.name.value.trim(),
+          kind: el.kind.value,
+          fileName: file ? file.name : '',
+          content,
+          fillWebServer: $('#importFillWeb').checked,
+        }),
+      });
+      warnings = (created && created.warnings) || [];
+    } else if (view === 'frp') {
       const body = { name: el.name.value.trim(), kind: el.kind.value };
       if (el.kind.value === 'client') {
         body.client = {
@@ -999,13 +1189,21 @@ $('#createForm').addEventListener('submit', async (e) => {
     $('#createDialog').close();
     await refresh();
     await openDetail(view === 'frp' ? 'frp' : 'dst', created.id);
+    if (warnings.length) banner('已导入，但有提示：' + warnings.join('；'), true);
+    if (frpMode === 'import') {
+      $('#importText').value = '';
+      $('#importFile').value = '';
+    }
   } catch (err) {
     $('#createHint').textContent = '';
     banner('创建失败：' + err.message);
+    if (view === 'frp' && frpMode === 'import') showImportWarn(err.message);
   }
 });
 
 $('#newBtn').addEventListener('click', openCreate);
+
+$$('.mode[data-frp-mode]').forEach(b => b.addEventListener('click', () => setFrpMode(b.dataset.frpMode)));
 
 ['masterPort', 'cavesPort', 'shardPort', 'enableCaves'].forEach(name => {
   const input = $('#createForm').elements[name];
@@ -1027,9 +1225,23 @@ $('#kind').addEventListener('change', () => {
 
 /* ---- steamcmd ---- */
 
+// applySteamDefault surfaces the panel fallback directory (<data>/steamcmd) so a
+// first-time user can download SteamCMD without typing a path.
+function applySteamDefault(s) {
+  const def = s && s.defaultSteamcmdDir;
+  if (!def) return;
+  const bar = $('#steamcmdDir');
+  if (bar) bar.title = '留空则使用默认目录：' + def;
+  const set = $('#setSteamcmd');
+  if (set) set.placeholder = def;
+  const out = $('#setSteamcmdDefault');
+  if (out) out.textContent = '（当前默认：' + def + '）';
+}
+
 async function loadSettings() {
   try {
     const s = await api('/api/settings');
+    applySteamDefault(s);
     const input = $('#steamcmdDir');
     if (document.activeElement !== input) input.value = s.steamcmdDir || '';
   } catch (err) {
@@ -1043,6 +1255,7 @@ let settingsData = null;
 
 function fillSettings() {
   if (!settingsData) return;
+  applySteamDefault(settingsData);
   if (document.activeElement !== $('#setListen')) $('#setListen').value = settingsData.listen || '';
   const steamInput = $('#setSteamcmd');
   if (document.activeElement !== steamInput) steamInput.value = settingsData.steamcmdDir || '';
@@ -1206,12 +1419,15 @@ async function loadSteamStatus() {
 
 $('#saveSteamcmd').addEventListener('click', async () => {
   try {
-    await api('/api/settings', {
+    const s = await api('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ steamcmdDir: $('#steamcmdDir').value.trim() }),
     });
-    banner('steamcmd 目录已保存', true);
+    applySteamDefault(s);
+    const input = $('#steamcmdDir');
+    input.value = s.steamcmdDir || '';
+    banner('steamcmd 目录已保存：' + input.value, true);
     await loadSteamStatus();
   } catch (err) {
     banner(err.message);
@@ -1235,11 +1451,8 @@ $('#steamStatus').addEventListener('click', async () => {
 });
 
 $('#downloadSteamcmd').addEventListener('click', async () => {
+  // A blank field is fine: the panel installs into <data>/steamcmd.
   const dir = $('#steamcmdDir').value.trim();
-  if (!dir) {
-    banner('请先填写 steamcmd 目录');
-    return;
-  }
   const btn = $('#downloadSteamcmd');
   const status = $('#steamStatus');
   btn.disabled = true;
@@ -1252,7 +1465,8 @@ $('#downloadSteamcmd').addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dir }),
     });
-    banner(res.already ? 'steamcmd 已存在，未重复下载' : 'steamcmd 下载完成', true);
+    const text = res.already ? 'steamcmd 已存在，未重复下载' : 'steamcmd 下载完成';
+    banner(text + '：' + (res.steamcmdDir || dir), true);
     await loadSettings();
   } catch (err) {
     banner('下载失败：' + err.message);
@@ -1284,6 +1498,7 @@ $('#quitPanel').addEventListener('click', async () => {
   clearInterval(refreshTimer);
   clearInterval(steamTimer);
   stopLogs();
+  stopConsole();
   try {
     await api('/api/quit', { method: 'POST' });
   } catch {

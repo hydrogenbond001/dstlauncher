@@ -254,6 +254,29 @@ textarea.short { min-height: 90px; }
 .log-sources .src { padding: 4px 10px; border-radius: 999px; background: transparent; }
 .log-sources .src.active { border-color: var(--accent); color: var(--accent); }
 
+/* TOML import box is shorter than the full config editor */
+#importText { min-height: 220px; }
+
+/* DST in-game console terminal, parked under the log pane */
+.dst-console { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px; }
+.console-head { justify-content: flex-start; gap: 10px; margin-bottom: 8px; }
+.console-head h4 { margin: 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+.console-head select.compact { width: auto; min-width: 120px; padding: 5px 8px; }
+.console-out {
+  min-height: 120px;
+  max-height: 220px;
+  font-size: 11.5px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+}
+.console-quick { justify-content: flex-start; gap: 8px; margin: 8px 0; }
+.console-quick button {
+  font-size: 11.5px;
+  padding: 4px 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+.console-send { justify-content: flex-start; gap: 8px; margin-bottom: 6px; }
+.console-send input { flex: 1 1 260px; }
+
 .world-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .world-card { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: grid; gap: 4px; }
 .world-cluster {
