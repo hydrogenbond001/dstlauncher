@@ -287,10 +287,12 @@ async function loadJavaList() {
   } catch { sel.innerHTML = '<option value="">(加载失败)</option>'; }
 }
 
-// Load on view switch.
+// Load on view switch, and ensure bars only appear for their owning view.
 const _origSwitchView2 = window.switchView;
 window.switchView = function (next) {
   _origSwitchView2(next);
+  $('#steamBar').hidden = next !== 'dst';
+  $('#javaBar').hidden = next !== 'minecraft';
   if (next === 'minecraft') loadJavaList();
 };
 
