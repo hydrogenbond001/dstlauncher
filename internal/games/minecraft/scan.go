@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// FindSystemJavas scans common install locations and returns a deduped list
-// suitable for the version-select dropdown.
 func FindSystemJavas(dataDir string) []JavaInfo {
 	var out []JavaInfo
 	seen := map[string]bool{}
@@ -65,13 +63,6 @@ func FindSystemJavas(dataDir string) []JavaInfo {
 	}
 
 	return out
-}
-
-// JavaInfo is one entry for the version selector.
-type JavaInfo struct {
-	Path   string `json:"path"`
-	Label  string `json:"label"`
-	Source string `json:"source"` // "system" / "download"
 }
 
 func commonJavaRoots() []string {

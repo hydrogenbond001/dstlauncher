@@ -175,18 +175,20 @@ func (s *Server) handleGameJavaDownload(w http.ResponseWriter, r *http.Request) 
 		fail(w, http.StatusBadGateway, "获取 Java 版本列表失败: %v", err)
 		return
 	}
-	var picked minecraft.JavaAsset
+	var picked minecraft.AdoptiumAsset
+	found := false
 	for _, a := range assets {
-		if strings.HasPrefix(a.Version, v) {
+		if strings.HasPrefix(a.VersionData.Semver, v) {
 			picked = a
+			found = true
 			break
 		}
 	}
-	if picked.Version == "" {
+	if !found {
 		fail(w, http.StatusNotFound, "未找到 Java %s 的下载包", v)
 		return
 	}
-	dest := filepath.Join(s.paths.Data, "java", "jdk-"+picked.Version)
+	dest := filepath.Join(s.paths.Data, "java", "jdk-"+picked.VersionData.Semver)
 	path, err := minecraft.DownloadJava(picked, dest)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "下载 Java 失败: %v", err)
@@ -195,7 +197,7 @@ func (s *Server) handleGameJavaDownload(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"path":    path,
-		"version": picked.Version,
+		"version": picked.VersionData.Semver,
 	})
 }
 
