@@ -32,7 +32,7 @@ import (
 //go:embed web
 var assets embed.FS
 
-var version = "0.8.0"
+var version = "0.8.5"
 
 func main() {
 	var (

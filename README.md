@@ -35,7 +35,10 @@ dstlauncher(.exe)
 data/
 ├── panel.json                  # 监听地址 / 是否自动开浏览器 / steamcmd 目录
 ├── bin/{frpc,frps}             # 首次运行从 exe 释放，可手工替换
-├── steamcmd/                   # SteamCMD 与 DST 服务端的默认目录（未设置时用它）
+├── games/<id>/                  # 游戏实例（Minecraft / Terraria）
+│   │   ├── meta.json                 # 实例名称/类型/游戏目录/Java 路径
+│   │   └── configs/                  # 面板生成的配置文件副本（eula.txt / server.properties / serverconfig.txt）
+│   └── steamcmd/                   # SteamCMD 与 DST 服务端的默认目录（未设置时用它）
 ├── profiles/<id>/              # frp 实例：meta.json + frpc.toml|frps.toml（真实配置，可直接改）
 │   └── frpc.store.json         # dashboard 表单编辑代理时生成
 ├── dst/<id>/meta.json          # DST 实例：指向外部集群目录 + 生成的启动参数
@@ -76,7 +79,7 @@ go build -o dstlauncher .        # 开发构建：不嵌入 frp，读取 data/bi
 push `v*` tag 额外创建/更新 Release（四个平台产物 + `LICENSE-frp.txt`）。
 
 ```bash
-git tag v0.8.0 && git push origin v0.8.0     # 约 2-4 分钟后见 Releases
+git tag v0.8.5 && git push origin v0.8.5     # 约 2-4 分钟后见 Releases
 ```
 
 ## 安全
