@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-var dlClient = &http.Client{Timeout: 5 * time.Minute}
+var dlClient = &http.Client{Timeout: 10 * time.Minute}
 
 // AdoptiumAsset mirrors the real JSON shape from api.adoptium.net.
 type AdoptiumAsset struct {
@@ -71,6 +71,47 @@ func fetchVersionAssets(v string) ([]AdoptiumAsset, error) {
 	return out, nil
 }
 
+// downloadWithRetry fetches a URL to a local file, retrying up to maxRetries
+// times with exponential backoff. On failure the temp file is cleaned up.
+func downloadWithRetry(url, destFile string, maxRetries int) error {
+	var lastErr error
+	for i := 0; i < maxRetries; i++ {
+		if i > 0 {
+			time.Sleep(time.Duration(i) * 2 * time.Second)
+		}
+		f, err := os.Create(destFile)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req, _ := http.NewRequest("GET", url, nil)
+		resp, err := dlClient.Do(req)
+		if err != nil {
+			f.Close()
+			os.Remove(destFile)
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			f.Close()
+			os.Remove(destFile)
+			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+			continue
+		}
+		_, err = io.Copy(f, resp.Body)
+		resp.Body.Close()
+		f.Close()
+		if err != nil {
+			os.Remove(destFile)
+			lastErr = err
+			continue
+		}
+		return nil
+	}
+	return fmt.Errorf("下载失败（已重试%d次）: %w", maxRetries, lastErr)
+}
+
 // DownloadJava picks the right binary for this OS/arch, downloads, and extracts it.
 func DownloadJava(asset AdoptiumAsset, dest string) (string, error) {
 	bin := pickBinary(asset)
@@ -78,25 +119,18 @@ func DownloadJava(asset AdoptiumAsset, dest string) (string, error) {
 		return "", fmt.Errorf("没有适合当前系统 (%s/%s) 的 JDK 二进制", runtime.GOOS, runtime.GOARCH)
 	}
 	link := bin.Package.Link
-	req, _ := http.NewRequest("GET", link, nil)
-	resp, err := dlClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("下载 JDK: %w", err)
-	}
-	defer resp.Body.Close()
 
 	tmp, err := os.CreateTemp("", "jdk-*")
 	if err != nil {
 		return "", err
 	}
 	tmpName := tmp.Name()
+	tmp.Close()
 	defer os.Remove(tmpName)
 
-	if _, err := io.Copy(tmp, resp.Body); err != nil {
-		tmp.Close()
+	if err := downloadWithRetry(link, tmpName, 3); err != nil {
 		return "", fmt.Errorf("下载 JDK: %w", err)
 	}
-	tmp.Close()
 
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return "", err
