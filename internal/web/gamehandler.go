@@ -143,7 +143,48 @@ func (s *Server) handleGameDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ---- shared helpers ---- //
+// ---- Java download (Adoptium) ---- //
+
+func (s *Server) handleGameJavaDownload(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	v := strings.TrimSpace(req.Version)
+	if v == "" {
+		v = "21"
+	}
+	assets, err := minecraft.ListJavaVersions()
+	if err != nil {
+		fail(w, http.StatusBadGateway, "获取 Java 版本列表失败: %v", err)
+		return
+	}
+	var picked minecraft.JavaAsset
+	for _, a := range assets {
+		if strings.HasPrefix(a.Version, v) {
+			picked = a
+			break
+		}
+	}
+	if picked.Version == "" {
+		fail(w, http.StatusNotFound, "未找到 Java %s 的下载包", v)
+		return
+	}
+	dest := filepath.Join(s.paths.Data, "java", "jdk-"+picked.Version)
+	path, err := minecraft.DownloadJava(picked, dest)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "下载 Java 失败: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"path":    path,
+		"version": picked.Version,
+	})
+}
 
 func gameBackend(kind string) (binFn func(string, string) (string, error), argsFn func(store.GameProfile) []string, port int, display string, console bool) {
 	switch kind {

@@ -185,5 +185,38 @@ window.openGameDetail = async function (id) {
     $('#consoleSend').disabled = false;
   }
   $('#consoleSend').onclick = () => sendGameConsole();
+
+// "下载 Java" button
+$('#downloadJavaBtn').onclick = async function () {
+  const ver = prompt('Java 版本（默认 21）:', '21');
+  if (!ver) return;
+  const btn = $('#downloadJavaBtn');
+  btn.disabled = true; btn.textContent = '下载中…';
+  try {
+    const res = await api('/api/games/minecraft/java-download', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ version: ver }),
+    });
+    if (res.path) {
+      $('#createForm').elements.gameJava.value = res.path;
+      banner(`Java ${res.version} 已下载到 ${res.path}`, true);
+    }
+  } catch (err) { banner('下载 Java 失败：' + err.message); }
+  btn.disabled = false; btn.textContent = '下载 Java';
+};
 })();
+
+// ---- rebind nav listeners to the patched switchView ---- //
+$$('.nav-item').forEach(btn => {
+  const clone = btn.cloneNode(true);
+  btn.parentNode && btn.parentNode.replaceChild(clone, btn);
+  clone.addEventListener('click', () => window.switchView(clone.dataset.view));
+});
+
+// renderList calls listFor — also patch so minecraft/terraria return gameList.
+const _listFor = listFor;
+window.listFor = function (v) {
+  if (v === 'minecraft' || v === 'terraria') return window.gameList || [];
+  return _listFor(v);
+};
   // detail / status / config / logs / console follows below
