@@ -1,0 +1,189 @@
+// games.js — Minecraft / Terraria server management.
+// Runs after app.js; patches existing globals to add game views.
+(() => {
+  const _switchView = switchView;
+  const _renderList = renderList;
+  const _openCreate = openCreate;
+
+  window.gameKind = '';
+  window.gameList = [];
+
+  window.switchView = function (next) {
+    if (next === 'minecraft' || next === 'terraria') {
+      window.gameKind = next;
+      view = next;
+      $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === next));
+      $('#viewTitle').textContent = next === 'minecraft' ? 'Minecraft 服务器' : 'Terraria 服务器';
+      $('#viewHint').textContent = '管理 ' + (next === 'minecraft' ? 'Java 版' : 'Terraria') + ' 服务端进程、配置与控制台';
+      $('#newBtn').textContent = `+ 新建 ${next === 'minecraft' ? 'Minecraft' : 'Terraria'} 服务器`;
+      $('#steamBar').hidden = true; $('#modsBtn').hidden = true;
+      closeDetail(); renderList(); loadGameList();
+      return;
+    }
+    _switchView(next);
+  };
+
+  window.renderList = function () {
+    if (view !== 'minecraft' && view !== 'terraria') { _renderList(); return; }
+    const wrap = $('#list');
+    const items = window.gameList;
+    const label = view === 'minecraft' ? 'Minecraft' : 'Terraria';
+    if (!items.length) { wrap.innerHTML = `<p class="empty">还没有 ${label} 服务器，点右上角新建。</p>`; return; }
+    wrap.innerHTML = items.map(gameCard).join('');
+  };
+
+  window.openCreate = function () {
+    if (view !== 'minecraft' && view !== 'terraria') { $('#gameFields').hidden = true; _openCreate(); return; }
+    window.gameKind = view;
+    $('#createTitle').textContent = `新建 ${view === 'minecraft' ? 'Minecraft' : 'Terraria'} 服务器`;
+    $('#frpFields').hidden = true; $('#dstFields').hidden = true; $('#gameFields').hidden = false;
+    setRequired($('#frpFields'), false); setRequired($('#dstFields'), false);
+    $('#createForm').elements.gameName.required = true;
+    $('#gameCreateHint').textContent = ''; $('#createHint').textContent = '';
+    $('#createDialog').showModal();
+  };
+
+  function gameCard(p) {
+    const meta = [esc(p.id), p.running ? 'pid ' + p.pid : '', p.port ? 'port ' + p.port : ''].filter(Boolean).join(' · ');
+    return `<article class="card"><div class="card-top"><span class="dot ${p.running ? 'on' : ''}"></span><strong title="${esc(p.name)}">${esc(p.name)}</strong><span class="chip">${p.kind === 'minecraft' ? 'MC' : 'TR'}</span>${p.autoStart ? '<span class="chip">自启</span>' : ''}</div><div class="small muted">${meta}</div><div class="small muted mono ellipsis" title="${esc(p.gameDir)}">${esc(p.gameDir)}</div><div class="card-actions">${p.running ? `<button class="ghost" data-act="stop" data-kind="game" data-id="${esc(p.id)}">停止</button><button class="ghost" data-act="restart" data-kind="game" data-id="${esc(p.id)}">重启</button>` : `<button class="primary" data-act="start" data-kind="game" data-id="${esc(p.id)}">启动</button>`}<button class="ghost" data-act="detail" data-kind="game" data-id="${esc(p.id)}">详情</button><button class="ghost danger" data-act="delete" data-kind="game" data-id="${esc(p.id)}">删除</button></div></article>`;
+  }
+
+  window.loadGameList = async function () {
+    if (!window.gameKind) return;
+    try { window.gameList = await api(`/api/games/${window.gameKind}`); window.renderList(); }
+    catch (err) { banner('加载失败：' + err.message); }
+  };
+
+  // Intercept form submit for game creation
+  $('#createForm').addEventListener('submit', async (e) => {
+    if (view !== 'minecraft' && view !== 'terraria') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const el = e.target.elements;
+    const name = el.gameName.value.trim();
+    if (!name) { $('#gameCreateHint').textContent = '请填写服务器名称'; return; }
+    $('#gameCreateHint').textContent = '创建中…';
+    try {
+      const created = await api(`/api/games/${window.gameKind}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, dir: el.gameDir.value.trim(), javaPath: el.gameJava ? el.gameJava.value.trim() : '' }),
+      });
+      $('#createDialog').close();
+      await loadGameList();
+      await openGameDetail(created.id);
+    } catch (err) { $('#gameCreateHint').textContent = ''; banner('创建失败：' + err.message); }
+  });
+
+window.openGameDetail = async function (id) {
+    const item = window.gameList.find(x => x.id === id);
+    if (!item) return;
+    current = { kind: 'game', id, gameKind: item.kind };
+    $('#placeholder').hidden = true; $('#detail').hidden = false;
+    $('#detailTitle').textContent = item.name || id;
+    $('#detailSub').textContent = item.gameDir || '';
+    $('#dashLink').hidden = true; $('#frpConfig').hidden = true; $('#dstConfig').hidden = true;
+    $('#dstConsole').hidden = true; $('#modsList').innerHTML = '';
+    buildGameTabs(item); switchTab('status'); await loadGameStatus(id);
+  };
+
+  function buildGameTabs(item) {
+    $('#tabs').innerHTML = [['status','状态'],['config','配置'],['logs','日志'],['console','控制台']]
+      .map(([id,label],i) => `<button class="tab ${i===0?'active':''}" data-tab="${id}">${label}</button>`).join('');
+    $$('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+  }
+
+  async function loadGameStatus(id) {
+    if (current.kind !== 'game') return;
+    try {
+      const st = await api(`/api/games/${current.gameKind}/${current.id}/status`);
+      $('#statusText').textContent = JSON.stringify(st, null, 2);
+    } catch (err) { $('#statusText').textContent = err.message; }
+  }
+
+  // config
+  window.gameConfigData = null;
+  async function loadGameConfig(id) {
+    if (current.kind !== 'game') return;
+    try {
+      window.gameConfigData = await api(`/api/games/${current.gameKind}/${current.id}/config`);
+      $('#configText').value = Object.entries(window.gameConfigData).map(([k,v]) => `${k} = ${v}`).join('\n');
+      $('#configPath').textContent = '';
+      $('#saveConfig').onclick = async () => {
+        const obj = {};
+        $('#configText').value.split('\n').forEach(line => {
+          const idx = line.indexOf('=');
+          if (idx > 0) obj[line.slice(0,idx).trim()] = line.slice(idx+1).trim();
+        });
+        try {
+          await api(`/api/games/${current.gameKind}/${current.id}/config`, {
+            method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(obj),
+          });
+          banner('配置已保存', true);
+        } catch (err) { banner('保存失败：' + err.message); }
+      };
+      $('#frpConfig').hidden = false;
+    } catch (err) { banner('读取配置失败：' + err.message); }
+  }
+
+  // switchTab patch for game detail
+  const _switchTab = switchTab;
+  window.switchTab = function (name) {
+    if (current.kind !== 'game') { _switchTab(name); return; }
+    $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+    ['config','logs','status','console'].forEach(id => { const el = $('#tab-'+id); if (el) el.hidden = id !== name; });
+    saveLogView(); stopLogs(); stopConsole();
+    if (name === 'logs') startGameLogs();
+    if (name === 'status') loadGameStatus(current.id);
+    if (name === 'config') loadGameConfig(current.id);
+    if (name === 'console') startGameConsole();
+  };
+
+  // logs
+  let gameLogOff = 0;
+  function startGameLogs() { stopLogs(); gameLogOff = 0; loadGameLogs(); logTimer = setInterval(loadGameLogs, 1500); }
+  async function loadGameLogs() {
+    if (current.kind !== 'game') return;
+    try {
+      const d = await api(`/api/games/${current.gameKind}/${current.id}/logs?offset=${gameLogOff}`);
+      if (d.reset) $('#logText').textContent = '';
+      if (d.lines && d.lines.length) { $('#logText').textContent += d.lines.join('\n') + '\n'; $('#logText').scrollTop = $('#logText').scrollHeight; }
+      gameLogOff = d.next;
+    } catch {}
+  }
+
+  // console
+  let gConsoleSeq = 0, gConsoleTimer = null;
+  function startGameConsole() {
+    stopConsole(); gConsoleSeq = 0;
+    $('#consoleShard').innerHTML = ''; $('#consoleShard').hidden = true;
+    $('#consoleState').textContent = '';
+    $('#consoleOut').textContent = '';
+    $('#dstConsole').hidden = false;
+    pollGameConsole(); gConsoleTimer = setInterval(pollGameConsole, 1500);
+  }
+  async function pollGameConsole() {
+    if (current.kind !== 'game' || $('#tab-console')?.hidden) return;
+    try {
+      const res = await api(`/api/games/${current.gameKind}/${current.id}/console?since=${gConsoleSeq}`);
+      if (res.lines && res.lines.length) { $('#consoleOut').textContent += res.lines.join('\n') + '\n'; $('#consoleOut').scrollTop = $('#consoleOut').scrollHeight; }
+      if (typeof res.next === 'number') gConsoleSeq = res.next;
+      $('#consoleState').textContent = res.running ? '已连接' : (res.message || '未在运行');
+    } catch {}
+  }
+  async function sendGameConsole(cmd) {
+    if (current.kind !== 'game') return;
+    const text = String(cmd ?? $('#consoleInput').value).trim();
+    if (!text) return;
+    $('#consoleSend').disabled = true;
+    try {
+      await api(`/api/games/${current.gameKind}/${current.id}/console`, {
+        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ command: text }),
+      });
+      appendConsole(['> ' + text]); $('#consoleOut').scrollTop = $('#consoleOut').scrollHeight;
+      $('#consoleInput').value = '';
+      if (!gConsoleTimer) startGameConsole();
+    } catch (err) { banner('发送失败：' + err.message); }
+    $('#consoleSend').disabled = false;
+  }
+  $('#consoleSend').onclick = () => sendGameConsole();
+})();
+  // detail / status / config / logs / console follows below

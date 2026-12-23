@@ -20,6 +20,7 @@
 | Mods | 免 Key 搜索 Steam 工坊（支持中文）→ 写 `dedicated_server_mods_setup.lua` 下载；按分片勾选启用写 `modoverrides.lua`（保留 `configuration_options` 并备份）；支持批量启用/禁用；自动判定是否已下载 |
 | 服务端更新 | **steamcmd 目录默认 `data/steamcmd`**（未配置时自动使用）；一键下载 SteamCMD 并执行 `app_update 343050 validate`；**首次会先跑一轮引导让 SteamCMD 自我更新，再按磁盘结果自动续跑**，进度按轮次显示、`\r` 进度行逐条可见 |
 | 桌面体验 | Windows GUI 构建无黑框，托盘菜单；实例进程均无窗口启动；重复双击只打开已运行的面板；单条关闭流程（停全部实例 → 退出） |
+| Minecraft /<br>Terraria | **多游戏扩展**：左侧导航切到 Minecraft / Terraria，创建时可选 Java 路径（版本隔离）、目录留空用面板同级默认；启停 / 日志 / 控制台 / 配置编辑 全部复用 DST 已有的面板模式 |
 | 开机自启 | 只注册**一条**系统启动项（Windows 当前用户注册表 Run / Linux systemd 系统或用户单元），再按实例勾选的 `autoStart` 逐个拉起 |
 | 端口冲突 | 新建表单对照已有 DST 端口，重复时标红提示但**不阻止创建** |
 
@@ -75,7 +76,7 @@ go build -o dstlauncher .        # 开发构建：不嵌入 frp，读取 data/bi
 push `v*` tag 额外创建/更新 Release（四个平台产物 + `LICENSE-frp.txt`）。
 
 ```bash
-git tag v0.7.1 && git push origin v0.7.1     # 约 2-4 分钟后见 Releases
+git tag v0.8.0 && git push origin v0.8.0     # 约 2-4 分钟后见 Releases
 ```
 
 ## 安全
@@ -108,7 +109,8 @@ frpc/frps 与 DST 的 master/caves 都只是它的 adapter。
 
 已实现：frp / DST 两类实例的全生命周期、TOML 编辑 + 校验 + 热重载、**导入已有 TOML**、
 日志与状态、dashboard 跳转、DST 集群接入与新建、**DST 游戏内控制台终端**、
-Mods 管理与批量启停、steamcmd 更新（默认装在 `data/steamcmd`）、
+Mods 管理与批量启停、steamcmd 更新（默认装在 `data/steamcmd`，首次自动引导+续跑）、
+**Minecraft / Terraria 服务端管理**（创建/启停/日志/控制台/配置编辑、Java 路径版本隔离）、
 开机自启、单文件分发、Windows 托盘 / 单实例 / 统一退出。
 
 暂未支持：实例级崩溃自动重启与退避、启动前端口占用预检（仅表单提示）、

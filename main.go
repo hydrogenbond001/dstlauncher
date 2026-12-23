@@ -32,7 +32,7 @@ import (
 //go:embed web
 var assets embed.FS
 
-var version = "0.7.1"
+var version = "0.8.0"
 
 func main() {
 	var (
@@ -86,6 +86,14 @@ func main() {
 	if err := dstStore.Load(); err != nil {
 		fatal("load DST instances", err)
 	}
+	gameDir := filepath.Join(paths.Data, "games")
+	if err := os.MkdirAll(gameDir, 0o755); err != nil {
+		fatal("create games directory", err)
+	}
+	gameStore := store.NewGameStore(gameDir)
+	if err := gameStore.Load(); err != nil {
+		fatal("load game instances", err)
+	}
 
 	url := panelURL(paths.Settings.Listen)
 	ln, err := net.Listen("tcp", paths.Settings.Listen)
@@ -104,7 +112,7 @@ func main() {
 		fatal("listen on "+paths.Settings.Listen, err)
 	}
 
-	srv := web.New(paths, profs, dstStore, assets, version)
+	srv := web.New(paths, profs, dstStore, gameStore, assets, version)
 	var quitOnce sync.Once
 	quitCh := make(chan struct{})
 	doQuit := func() {

@@ -16,6 +16,8 @@
     <nav class="nav">
       <button class="nav-item active" data-view="frp">frp 实例</button>
       <button class="nav-item" data-view="dst">DST 服务器</button>
+      <button class="nav-item" data-view="minecraft">Minecraft</button>
+      <button class="nav-item" data-view="terraria">Terraria</button>
     </nav>
     <div class="sidebar-foot">
       <div id="root" class="small muted"></div>
@@ -260,6 +262,17 @@
       </div>
     </div>
 
+    <div id="gameFields" hidden>
+      <div class="row">
+        <label>名称 <input name="gameName" required placeholder="我的服务器"></label>
+      </div>
+      <div class="row">
+        <label>服务端目录 <input name="gameDir" placeholder="留空使用面板根目录下的 minecraft / terraria 文件夹"></label>
+        <label>Java 路径 <input name="gameJava" placeholder="留空用 PATH（例如 /usr/lib/jvm/java-21/bin/java）"></label>
+      </div>
+      <p class="hint" id="gameCreateHint"></p>
+    </div>
+
     <div class="actions dialog-actions">
       <button type="submit" class="primary">创建</button>
       <span id="createHint" class="hint"></span>
@@ -349,5 +362,6 @@
 </template>
 
 <script src="/app.js"></script>
+<script src="/games.js"></script>
 </body>
 </html>

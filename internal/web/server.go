@@ -253,11 +253,12 @@ func (w steamWriter) Write(p []byte) (int, error) {
 }
 
 type Server struct {
-	paths    *app.Paths
-	store    *store.Store
-	dstStore *store.DSTStore
-	assets   fs.FS
-	version  string
+	paths     *app.Paths
+	store     *store.Store
+	dstStore  *store.DSTStore
+	gameStore *store.GameStore
+	assets    fs.FS
+	version   string
 
 	mu    sync.Mutex
 	procs map[string]*unit.Proc
@@ -268,15 +269,16 @@ type Server struct {
 // SetQuit wires the panel's shutdown hook (tray/HTTP quit).
 func (s *Server) SetQuit(fn func()) { s.quit = fn }
 
-func New(p *app.Paths, st *store.Store, dstStore *store.DSTStore, assets fs.FS, version string) *Server {
+func New(p *app.Paths, st *store.Store, dstStore *store.DSTStore, gs *store.GameStore, assets fs.FS, version string) *Server {
 	return &Server{
-		paths:    p,
-		store:    st,
-		dstStore: dstStore,
-		assets:   assets,
-		version:  version,
-		procs:    make(map[string]*unit.Proc),
-		steam:    &steamJob{},
+		paths:     p,
+		store:     st,
+		dstStore:  dstStore,
+		gameStore: gs,
+		assets:    assets,
+		version:   version,
+		procs:     make(map[string]*unit.Proc),
+		steam:     &steamJob{},
 	}
 }
 
@@ -328,6 +330,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/steamcmd/test", s.handleSteamCmdTest)
 	mux.HandleFunc("POST /api/steamcmd/clear", s.handleSteamClear)
 	mux.HandleFunc("POST /api/steamcmd/install", s.handleSteamInstall)
+	// game servers (Minecraft / Terraria / ...)
+	mux.HandleFunc("GET /api/games/{kind}", s.handleGameList)
+	mux.HandleFunc("POST /api/games/{kind}", s.handleGameCreate)
+	mux.HandleFunc("DELETE /api/games/{kind}/{id}", s.handleGameDelete)
+	mux.HandleFunc("POST /api/games/{kind}/{id}/start", s.handleGameStart)
+	mux.HandleFunc("POST /api/games/{kind}/{id}/stop", s.handleGameStop)
+	mux.HandleFunc("POST /api/games/{kind}/{id}/restart", s.handleGameRestart)
+	mux.HandleFunc("GET /api/games/{kind}/{id}/logs", s.handleGameLogs)
+	mux.HandleFunc("GET /api/games/{kind}/{id}/status", s.handleGameStatus)
+	mux.HandleFunc("GET /api/games/{kind}/{id}/config", s.handleGameConfigGet)
+	mux.HandleFunc("PUT /api/games/{kind}/{id}/config", s.handleGameConfigPut)
+	mux.HandleFunc("POST /api/games/{kind}/{id}/console", s.handleGameConsoleSend)
+	mux.HandleFunc("GET /api/games/{kind}/{id}/console", s.handleGameConsoleTail)
+	mux.HandleFunc("PUT /api/games/{kind}/{id}/autostart", s.handleGameAutoStart)
 	return mux
 }
 
@@ -659,6 +675,9 @@ func (s *Server) AutoStartInstances() (started, failed []string) {
 		}
 		started = append(started, p.Name)
 	}
+	gStarted, gFailed := s.autoStartGames()
+	started = append(started, gStarted...)
+	failed = append(failed, gFailed...)
 	return started, failed
 }
 
@@ -839,6 +858,7 @@ func (s *Server) StopAll() {
 		}
 		s.steam.mu.Unlock()
 	}
+	s.stopAllGames()
 	s.mu.Lock()
 	procs := make([]*unit.Proc, 0, len(s.procs))
 	for _, p := range s.procs {

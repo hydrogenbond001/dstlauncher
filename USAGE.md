@@ -377,3 +377,37 @@ VERSION=0.2.1 ./build.sh
 - 导入 TOML 不改你选的原始文件，只在 `data/profiles/<id>/` 下另存副本；
   若原配置的 `webServer.addr` 是非回环地址、或干脆没写（frp 默认监听所有网卡），
   创建时会给出提示。
+
+## 14. Minecraft / Terraria 服务端
+
+面板从 0.8.0 起支持管理 Minecraft（Java 版）和 Terraria 服务端。左侧导航多出两个 tab，
+**所有操作都复用 frp / DST 已有的面板模式**：启动 / 停止 / 重启、详情（配置 / 日志 / 状态 / 控制台终端）。
+
+### 创建与启动
+
+1. 左侧切到 **Minecraft** 或 **Terraria**，点「+ 新建」；
+2. **名称**：必填；
+3. **服务端目录**：留空默认用面板同级 `minecraft` / `terraria` 文件夹；填了就用指定的；
+4. **Java 路径**（仅 Minecraft）：指定 Java 可执行文件的完整路径；
+   留空用 PATH 里的 `java`。不同 MC 版本对 Java 版本要求不同（1.17+ 需要 Java 17+，
+   1.16 及更早一般 Java 8），将兼容的 Java 放在目录里或通过这里指定路径即可**版本隔离**；
+5. 创建时面板会**自动生成默认配置**（`eula.txt` / `server.properties` /
+   `serverconfig.txt`），已有则不动。
+
+### 配置
+
+详情 → 配置：把配置文件展开成 `key = value` 文本框，修改后保存即写回原文件，
+格式仅为 `key=value` 无注释，多行会被合并，**配置文件内手写的注释会被丢弃**。
+建议先备份后再用面板编辑。
+
+### 控制台
+
+详情 → 控制台：和 DST 同款小终端，标准输入写指令（MC：`stop`/`save-all`/`say`；
+Terraria：`exit`/`save`/`say`），标准输出增量显示。
+
+### 依赖
+
+| 游戏 | 运行时 | 必需文件 |
+|---|---|---|
+| Minecraft | Java（JDK 17+ 推荐，自行安装或指定路径） | `server.jar`（原版 / Paper / Fabric 均可） |
+| Terraria | 无额外运行库（`mono` 在 Linux 下运行 .exe 时需要） | `TerrariaServer.exe` / `TerrariaServer`（tShock / tModLoader 均支持） |

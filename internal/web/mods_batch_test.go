@@ -37,7 +37,7 @@ func newTestServer(t *testing.T) (*Server, string) {
 		t.Fatal(err)
 	}
 	assets := fstest.MapFS{"web/index.html": &fstest.MapFile{Data: []byte("x")}}
-	s := New(paths, profs, dstStore, assets, "test")
+	s := New(paths, profs, dstStore, nil, assets, "test")
 	return s, root
 }
 
