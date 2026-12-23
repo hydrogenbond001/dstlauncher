@@ -53,19 +53,16 @@ func validateCreate(name, root string) (gameDir string, files map[string]string,
 	return gameDir, files, warn, nil
 }
 
-// LaunchArgs builds the java command from the profile. When JavaPath is set it
-// is used as the runtime; otherwise "java" from PATH is used.
+// LaunchArgs builds the arguments for the Java process. The handler already
+// passes the java binary as the first argument to unit.Proc.Start, so this
+// list starts with the memory flag (or -jar fallback).
 func LaunchArgs(prof store.GameProfile) []string {
-	java := "java"
-	if prof.JavaPath != "" {
-		java = prof.JavaPath
-	}
 	mem := assignMemoryFlag()
 	jar := filepath.Join(prof.GameDir, "server.jar")
 	if mem != "" {
-		return []string{java, mem, "-jar", jar, "nogui"}
+		return []string{mem, "-jar", jar, "nogui"}
 	}
-	return []string{java, "-jar", jar, "nogui"}
+	return []string{"-jar", jar, "nogui"}
 }
 
 func assignMemoryFlag() string {

@@ -75,7 +75,8 @@ func (s *Server) handleGameCreate(w http.ResponseWriter, r *http.Request) {
 		Dir      string `json:"dir"`
 		JavaPath string `json:"javaPath"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); handleDecodeErr(err, w) {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "invalid body: %v", err)
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -98,14 +99,6 @@ func (s *Server) handleGameCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.gameView(p))
-}
-
-func handleDecodeErr(err error, w http.ResponseWriter) bool {
-	if err != nil {
-		fail(w, http.StatusBadRequest, "invalid body: %v", err)
-		return true
-	}
-	return false
 }
 
 func seedGameConfig(kind, gameDir string) {
@@ -218,10 +211,3 @@ func kindDisplayName(kind string) string {
 
 func gameProcKey(kind, id string) string { return "game:" + kind + ":" + id }
 func gameLogName(kind, id string) string { return "game-" + kind + "-" + id }
-
-func gameDirOrDefault(kind, userDir string) string {
-	if d := strings.TrimSpace(userDir); d != "" {
-		return d
-	}
-	return kind
-}

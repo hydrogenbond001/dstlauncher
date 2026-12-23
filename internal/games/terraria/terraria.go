@@ -55,29 +55,17 @@ func validateCreate(name, root string) (gameDir string, files map[string]string,
 
 func launchArgs(prof store.GameProfile) []string {
 	cfg := filepath.Join(prof.GameDir, "serverconfig.txt")
+	// On Linux the binary may be mono; args are always the exe + config.
+	// FindServer returns mono as the bin when needed.
 	if runtime.GOOS == "windows" {
 		return []string{"-config", cfg}
 	}
-	// On Linux TerrariaServer.exe is run via mono; mono is a common dependency
-	// of tShock, and vanilla linux server uses a separate `TerrariaServer` binary
-	// that does not need mono.
-	bin, _, _ := findExe(prof.GameDir)
-	base := filepath.Base(bin)
+	_, exeName, _ := findExe(prof.GameDir)
+	base := filepath.Base(exeName)
 	if strings.HasSuffix(strings.ToLower(base), ".exe") {
-		return []string{bin, "-config", cfg}
+		return []string{exeName, "-config", cfg}
 	}
 	return []string{"-config", cfg}
-}
-
-// assignRuntime returns mono-wrapped args when the binary is a .NET exe.
-func assignRuntime(prof store.GameProfile) string {
-	bin, _, _ := findExe(prof.GameDir)
-	if strings.HasSuffix(strings.ToLower(bin), ".exe") {
-		if _, err := exec.LookPath("mono"); err == nil {
-			return "mono"
-		}
-	}
-	return ""
 }
 
 func stopCmd() string { return "exit\n" }
