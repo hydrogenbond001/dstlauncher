@@ -16,7 +16,7 @@
       $('#viewTitle').textContent = next === 'minecraft' ? 'Minecraft 服务器' : 'Terraria 服务器';
       $('#viewHint').textContent = '管理 ' + (next === 'minecraft' ? 'Java 版' : 'Terraria') + ' 服务端进程、配置与控制台';
       $('#newBtn').textContent = `+ 新建 ${next === 'minecraft' ? 'Minecraft' : 'Terraria'} 服务器`;
-      $('#steamBar').hidden = true; $('#modsBtn').hidden = true;
+      $('#steamBar').hidden = true; $('#javaBar').hidden = next !== 'minecraft'; $('#modsBtn').hidden = true;
       closeDetail(); renderList(); loadGameList();
       return;
     }
@@ -269,4 +269,29 @@ $('#downloadJavaBtn').addEventListener('click', async function () {
   } catch (err) { banner('下载 Java 失败：' + err.message); }
   btn.disabled = false; btn.textContent = '下载 Java';
 });
-  // detail / status / config / logs / console follows below
+
+// Top-bar "下载 Java" button (like steamcmd bar for DST).
+const javaBarBtn = $('#downloadJavaBarBtn');
+if (javaBarBtn) {
+  javaBarBtn.addEventListener('click', async function () {
+    const ver = $('#javaVersionSel').value || '21';
+    const label = $('#javaBarStatus');
+    const btn = javaBarBtn;
+    btn.disabled = true; btn.textContent = '下载中…';
+    label.textContent = `正在从 Adoptium 下载 JDK ${ver}…`;
+    label.classList.add('warn');
+    try {
+      const res = await api('/api/games/minecraft/java-download', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: ver }),
+      });
+      label.textContent = `JDK ${res.version} → ${res.path}`;
+      label.classList.remove('warn'); label.classList.add('ok-text');
+      banner(`Java ${res.version} 已下载到 ${res.path}，创建服务器时可填入此路径`, true);
+    } catch (err) {
+      label.textContent = '下载失败：' + err.message;
+      label.classList.add('warn');
+    }
+    btn.disabled = false; btn.textContent = '下载 Java';
+  });
+}

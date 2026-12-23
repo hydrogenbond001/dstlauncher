@@ -41,6 +41,15 @@
           <button id="updateSteamcmd" class="primary">更新服务端</button>
           <span id="steamStatus" class="hint"></span>
         </div>
+        <div id="javaBar" class="steam-bar" hidden>
+          <select id="javaVersionSel" class="compact">
+            <option value="21">JDK 21</option>
+            <option value="17">JDK 17</option>
+            <option value="8">JDK 8</option>
+          </select>
+          <button id="downloadJavaBarBtn" class="primary">下载 Java</button>
+          <span id="javaBarStatus" class="hint"></span>
+        </div>
         <button id="newBtn" class="primary">+ 新建 frp 实例</button>
         <button id="modsBtn" class="ghost" hidden>Mods</button>
       </div>
