@@ -213,10 +213,60 @@ $$('.nav-item').forEach(btn => {
   clone.addEventListener('click', () => window.switchView(clone.dataset.view));
 });
 
-// renderList calls listFor — also patch so minecraft/terraria return gameList.
+// #newBtn also captured the old openCreate — rebind.
+const newBtn = $('#newBtn');
+if (newBtn) {
+  const clone = newBtn.cloneNode(true);
+  newBtn.parentNode && newBtn.parentNode.replaceChild(clone, newBtn);
+  clone.addEventListener('click', () => window.openCreate());
+}
+
+// #list click handler in app.js doesn't know about kind='game'; intercept it.
+document.getElementById('list').addEventListener('click', async function(e) {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn || btn.dataset.kind !== 'game') return;
+  e.stopImmediatePropagation();
+  const { act, id } = btn.dataset;
+  const base = `/api/games/${window.gameKind}/${id}`;
+  if (act === 'detail') { await openGameDetail(id); return; }
+  if (act === 'delete') {
+    if (!confirm(`删除服务器 ${id}？（游戏目录不会被删除）`)) return;
+    await api(base, { method: 'DELETE' });
+    if (current.id === id) closeDetail();
+  } else {
+    btn.disabled = true;
+    try { await api(`${base}/${act}`, { method: 'POST' }); }
+    catch (err) { banner(err.message); }
+    btn.disabled = false;
+  }
+  await loadGameList();
+}, true); // capture phase: runs before app.js's bubble-phase handler
+
+// renderList calls listFor — patch so minecraft/terraria return gameList.
 const _listFor = listFor;
 window.listFor = function (v) {
   if (v === 'minecraft' || v === 'terraria') return window.gameList || [];
   return _listFor(v);
 };
+
+// Fix: download button needs the full logic, but only when gameFields is shown.
+$('#downloadJavaBtn').onclick = null; // clear old inline handler
+$('#downloadJavaBtn').addEventListener('click', async function () {
+  if ($('#gameFields').hidden) return;
+  const ver = prompt('Java 版本（默认 21）:', '21');
+  if (!ver) return;
+  const btn = $('#downloadJavaBtn');
+  btn.disabled = true; btn.textContent = '下载中…';
+  try {
+    const res = await api('/api/games/minecraft/java-download', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: ver }),
+    });
+    if (res.path) {
+      $('#createForm').elements.gameJava.value = res.path;
+      banner(`Java ${res.version} 已下载到 ${res.path}`, true);
+    }
+  } catch (err) { banner('下载 Java 失败：' + err.message); }
+  btn.disabled = false; btn.textContent = '下载 Java';
+});
   // detail / status / config / logs / console follows below
