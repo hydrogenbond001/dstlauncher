@@ -345,6 +345,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/games/{kind}/{id}/console", s.handleGameConsoleTail)
 	mux.HandleFunc("PUT /api/games/{kind}/{id}/autostart", s.handleGameAutoStart)
 	mux.HandleFunc("POST /api/games/minecraft/java-download", s.handleGameJavaDownload)
+	mux.HandleFunc("GET /api/games/minecraft/java-list", s.handleGameJavaList)
 	return mux
 }
 

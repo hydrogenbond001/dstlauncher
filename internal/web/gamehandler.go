@@ -149,6 +149,13 @@ func (s *Server) handleGameDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// ---- Java list (system scan + downloaded) ---- //
+
+func (s *Server) handleGameJavaList(w http.ResponseWriter, r *http.Request) {
+	list := minecraft.FindSystemJavas(s.paths.Data)
+	writeJSON(w, http.StatusOK, list)
+}
+
 // ---- Java download (Adoptium) ---- //
 
 func (s *Server) handleGameJavaDownload(w http.ResponseWriter, r *http.Request) {

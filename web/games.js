@@ -270,28 +270,51 @@ $('#downloadJavaBtn').addEventListener('click', async function () {
   btn.disabled = false; btn.textContent = '下载 Java';
 });
 
-// Top-bar "下载 Java" button (like steamcmd bar for DST).
-const javaBarBtn = $('#downloadJavaBarBtn');
-if (javaBarBtn) {
-  javaBarBtn.addEventListener('click', async function () {
-    const ver = $('#javaVersionSel').value || '21';
-    const label = $('#javaBarStatus');
-    const btn = javaBarBtn;
-    btn.disabled = true; btn.textContent = '下载中…';
-    label.textContent = `正在从 Adoptium 下载 JDK ${ver}…`;
-    label.classList.add('warn');
-    try {
-      const res = await api('/api/games/minecraft/java-download', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: ver }),
-      });
-      label.textContent = `JDK ${res.version} → ${res.path}`;
-      label.classList.remove('warn'); label.classList.add('ok-text');
-      banner(`Java ${res.version} 已下载到 ${res.path}，创建服务器时可填入此路径`, true);
-    } catch (err) {
-      label.textContent = '下载失败：' + err.message;
-      label.classList.add('warn');
+// Top-bar "下载 Java" button + system Java scanner.
+async function loadJavaList() {
+  const sel = $('#javaVersionSel');
+  sel.innerHTML = '<option value="">(扫描中…)</option>';
+  try {
+    const list = await api('/api/games/minecraft/java-list');
+    if (!list || !list.length) {
+      sel.innerHTML = '<option value="">(未检测到 Java，可下载)</option>';
+      return;
     }
-    btn.disabled = false; btn.textContent = '下载 Java';
-  });
+    sel.innerHTML = list.map(j => `<option value="${esc(j.path)}">${esc(j.label)}</option>`).join('');
+    // Pre-select the first non-system Java (panel-downloaded), or the first.
+    const dl = list.find(j => j.source === 'download');
+    sel.value = dl ? dl.path : (list[0] ? list[0].path : '');
+  } catch { sel.innerHTML = '<option value="">(加载失败)</option>'; }
 }
+
+// Load on view switch.
+const _origSwitchView2 = window.switchView;
+window.switchView = function (next) {
+  _origSwitchView2(next);
+  if (next === 'minecraft') loadJavaList();
+};
+
+// Download handler: prompts for version, then refreshes the list.
+$('#downloadJavaBarBtn').onclick = async function () {
+  const ver = prompt('要下载的 Java 版本（21 / 17 / 8）：', '21');
+  if (!ver) return;
+  const btn = this;
+  const label = $('#javaBarStatus');
+  btn.disabled = true; btn.textContent = '下载中…';
+  label.textContent = `正在下载 JDK ${ver}…`;
+  label.className = 'hint warn';
+  try {
+    const res = await api('/api/games/minecraft/java-download', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: ver }),
+    });
+    label.textContent = `JDK ${res.version} ✓`;
+    label.className = 'hint ok-text';
+    banner(`Java ${res.version} 已下载`, true);
+    await loadJavaList(); // refresh dropdown
+  } catch (err) {
+    label.textContent = err.message;
+    label.className = 'hint warn';
+  }
+  btn.disabled = false; btn.textContent = '下载 Java';
+};

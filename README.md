@@ -79,7 +79,7 @@ go build -o dstlauncher .        # 开发构建：不嵌入 frp，读取 data/bi
 push `v*` tag 额外创建/更新 Release（四个平台产物 + `LICENSE-frp.txt`）。
 
 ```bash
-git tag v0.8.5 && git push origin v0.8.5     # 约 2-4 分钟后见 Releases
+git tag v0.8.6 && git push origin v0.8.6     # 约 2-4 分钟后见 Releases
 ```
 
 ## 安全

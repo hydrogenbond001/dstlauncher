@@ -42,13 +42,9 @@
           <span id="steamStatus" class="hint"></span>
         </div>
         <div id="javaBar" class="steam-bar" hidden>
-          <select id="javaVersionSel" class="compact">
-            <option value="21">JDK 21</option>
-            <option value="17">JDK 17</option>
-            <option value="8">JDK 8</option>
-          </select>
-          <button id="downloadJavaBarBtn" class="primary">下载 Java</button>
+          <select id="javaVersionSel" class="compact"><option value="">(加载中…)</option></select>
           <span id="javaBarStatus" class="hint"></span>
+          <button id="downloadJavaBarBtn" class="ghost" style="margin-left:auto">下载 Java</button>
         </div>
         <button id="newBtn" class="primary">+ 新建 frp 实例</button>
         <button id="modsBtn" class="ghost" hidden>Mods</button>
