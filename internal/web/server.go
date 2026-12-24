@@ -252,6 +252,73 @@ func (w steamWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// ---- async JDK download job (mirrors steamJob for the frontend) ---- //
+
+type javaJob struct {
+	mu         sync.Mutex
+	running    bool
+	success    bool
+	errMsg     string
+	total      int64
+	downloaded int64
+	dest       string
+	version    string
+	started    time.Time
+	cancel     context.CancelFunc
+}
+
+func (j *javaJob) begin() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.running { return false }
+	j.running = true; j.success = false; j.errMsg = ""
+	j.total = 0; j.downloaded = 0; j.dest = ""; j.version = ""
+	j.started = time.Now()
+	return true
+}
+
+func (j *javaJob) setProgress(downloaded, total int64) {
+	j.mu.Lock()
+	j.downloaded = downloaded; j.total = total
+	j.mu.Unlock()
+}
+
+func (j *javaJob) finish(err error, dest, version string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.running = false; j.dest = dest; j.version = version
+	if err != nil { j.errMsg = err.Error(); return }
+	j.success = true
+}
+
+func (j *javaJob) snapshot() map[string]any {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := map[string]any{"running": j.running, "success": j.success, "error": j.errMsg}
+	if j.total > 0 {
+		out["downloaded"] = j.downloaded
+		out["total"] = j.total
+		out["percent"] = int(float64(j.downloaded) / float64(j.total) * 100)
+	}
+	if !j.started.IsZero() { out["elapsed"] = int(time.Since(j.started).Seconds()) }
+	if j.dest != "" { out["dest"] = j.dest; out["version"] = j.version }
+	return out
+}
+
+type progressWriter struct {
+	w      io.Writer
+	n      *int64
+	total  int64
+	notify func(downloaded, total int64)
+}
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	*p.n += int64(n)
+	if p.notify != nil { p.notify(*p.n, p.total) }
+	return n, err
+}
+
 type Server struct {
 	paths     *app.Paths
 	store     *store.Store
@@ -260,10 +327,11 @@ type Server struct {
 	assets    fs.FS
 	version   string
 
-	mu    sync.Mutex
-	procs map[string]*unit.Proc
-	steam *steamJob
-	quit  func()
+	mu     sync.Mutex
+	procs  map[string]*unit.Proc
+	steam  *steamJob
+	javaDl *javaJob
+	quit   func()
 }
 
 // SetQuit wires the panel's shutdown hook (tray/HTTP quit).
@@ -279,6 +347,7 @@ func New(p *app.Paths, st *store.Store, dstStore *store.DSTStore, gs *store.Game
 		version:   version,
 		procs:     make(map[string]*unit.Proc),
 		steam:     &steamJob{},
+		javaDl:    &javaJob{},
 	}
 }
 
@@ -345,6 +414,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/games/{kind}/{id}/console", s.handleGameConsoleTail)
 	mux.HandleFunc("PUT /api/games/{kind}/{id}/autostart", s.handleGameAutoStart)
 	mux.HandleFunc("POST /api/games/minecraft/java-download", s.handleGameJavaDownload)
+	mux.HandleFunc("GET /api/games/minecraft/java-download/status", s.handleGameJavaStatus)
 	mux.HandleFunc("GET /api/games/minecraft/java-list", s.handleGameJavaList)
 	return mux
 }

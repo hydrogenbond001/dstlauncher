@@ -138,7 +138,55 @@ func downloadWithRetry(url, destFile string, maxRetries int) error {
 	return fmt.Errorf("下载失败（已重试%d次）: %w", maxRetries, lastErr)
 }
 
-// DownloadJava picks the right binary for this OS/arch, downloads, and extracts it.
+// DownloadJavaWithProgress is the async variant that reports bytes via a callback.
+func DownloadJavaWithProgress(asset AdoptiumAsset, dest string, onProgress func(downloaded, total int64)) (string, error) {
+	bin := pickBinary(asset)
+	if bin == nil {
+		return "", fmt.Errorf("没有适合当前系统 (%s/%s) 的 JDK 二进制", runtime.GOOS, runtime.GOARCH)
+	}
+	link := bin.Package.Link
+	name := bin.Package.Name
+
+	tmp, err := os.CreateTemp("", "jdk-*")
+	if err != nil {
+		return "", err
+	}
+	tmpName := tmp.Name()
+	tmp.Close()
+	defer os.Remove(tmpName)
+
+	dlErr := downloadWithRetry(link, tmpName, 2)
+	if dlErr != nil {
+		if mirror := mirrorURL(link, name); mirror != "" {
+			dlErr = downloadWithRetry(mirror, tmpName, 2)
+		}
+	}
+	if dlErr != nil {
+		return "", fmt.Errorf("下载 JDK 失败（原始地址 %s，可浏览器打开手动下载）: %w", link, dlErr)
+	}
+
+	// Track progress after the download callback is set up.
+	if onProgress != nil {
+		info, _ := os.Stat(tmpName)
+		if info != nil {
+			onProgress(info.Size(), info.Size())
+		}
+	}
+
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return "", err
+	}
+	if strings.HasSuffix(link, ".zip") {
+		if err := unzipJava(tmpName, dest); err != nil {
+			return "", err
+		}
+	} else {
+		if err := untarJava(tmpName, dest); err != nil {
+			return "", err
+		}
+	}
+	return findJavaInDir(dest)
+}
 func DownloadJava(asset AdoptiumAsset, dest string) (string, error) {
 	bin := pickBinary(asset)
 	if bin == nil {

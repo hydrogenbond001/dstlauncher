@@ -179,26 +179,31 @@ func (s *Server) handleGameJavaDownload(w http.ResponseWriter, r *http.Request) 
 	found := false
 	for _, a := range assets {
 		if strings.HasPrefix(a.VersionData.Semver, v) {
-			picked = a
-			found = true
-			break
+			picked = a; found = true; break
 		}
 	}
 	if !found {
 		fail(w, http.StatusNotFound, "未找到 Java %s 的下载包", v)
 		return
 	}
-	dest := filepath.Join(s.paths.Data, "java", "jdk-"+picked.VersionData.Semver)
-	path, err := minecraft.DownloadJava(picked, dest)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "下载 Java 失败: %v", err)
+	if !s.javaDl.begin() {
+		fail(w, http.StatusConflict, "已有 Java 下载任务在运行")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"path":    path,
-		"version": picked.VersionData.Semver,
+	dest := filepath.Join(s.paths.Data, "java", "jdk-"+picked.VersionData.Semver)
+	go s.runJavaDownload(picked, dest)
+	writeJSON(w, http.StatusOK, s.javaDl.snapshot())
+}
+
+func (s *Server) runJavaDownload(asset minecraft.AdoptiumAsset, dest string) {
+	path, err := minecraft.DownloadJavaWithProgress(asset, dest, func(down, total int64) {
+		s.javaDl.setProgress(down, total)
 	})
+	s.javaDl.finish(err, path, asset.VersionData.Semver)
+}
+
+func (s *Server) handleGameJavaStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.javaDl.snapshot())
 }
 
 func gameBackend(kind string) (binFn func(string, string) (string, error), argsFn func(store.GameProfile) []string, port int, display string, console bool) {

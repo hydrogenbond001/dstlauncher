@@ -315,22 +315,62 @@ window.openCreate = function () {
   }
 };
 
-// Download handler: prompts for version, then refreshes the list.
+// Download handler: async with progress polling.
 $('#downloadJavaBarBtn').onclick = async function () {
   const ver = prompt('要下载的 Java 版本（21 / 17 / 8）：', '21');
   if (!ver) return;
   const btn = this;
-  btn.disabled = true; btn.textContent = '下载中…';
+  btn.disabled = true;
   try {
-    const res = await api('/api/games/minecraft/java-download', {
+    await api('/api/games/minecraft/java-download', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ version: ver }),
     });
-    banner(`Java ${res.version} 已下载`, true);
-    $('#javaManualPath').value = res.path || '';
-    await loadJavaList(); // refresh dropdown
+    btn.textContent = '0%';
+    pollJavaProgress(btn);
   } catch (err) {
-    banner('下载失败：' + err.message);
+    banner('启动下载失败：' + err.message);
+    btn.disabled = false; btn.textContent = '下载 Java';
   }
-  btn.disabled = false; btn.textContent = '下载 Java';
 };
+
+function pollJavaProgress(btn) {
+  const timer = setInterval(async () => {
+    try {
+      const s = await api('/api/games/minecraft/java-download/status');
+      if (!s.running) {
+        clearInterval(timer);
+        if (s.success) {
+          btn.textContent = '下载 Java';
+          btn.disabled = false;
+          banner(`Java ${s.version} 已下载`, true);
+          $('#javaManualPath').value = s.dest || '';
+          await loadJavaList();
+        } else {
+          btn.textContent = '下载 Java';
+          btn.disabled = false;
+          banner('下载失败：' + (s.error || '未知错误'));
+        }
+        return;
+      }
+      const pct = s.percent || 0;
+      btn.textContent = pct + '%';
+      if (s.total > 0) {
+        btn.title = `${formatSize(s.downloaded)} / ${formatSize(s.total)}`;
+      }
+    } catch (err) {
+      clearInterval(timer);
+      btn.textContent = '下载 Java';
+      btn.disabled = false;
+      banner('查询进度失败：' + err.message);
+    }
+  }, 1500);
+}
+
+function formatSize(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0, n = bytes;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(1) + ' ' + units[i];
+}
