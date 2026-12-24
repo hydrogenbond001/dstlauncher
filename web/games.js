@@ -21,6 +21,9 @@
       return;
     }
     _switchView(next);
+    // Clean up bars that belong to other views.
+    $('#javaBar').hidden = next !== 'minecraft';
+    $('#steamBar').hidden = next !== 'dst';
   };
 
   window.renderList = function () {
