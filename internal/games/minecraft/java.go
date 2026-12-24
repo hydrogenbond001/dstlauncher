@@ -16,7 +16,10 @@ import (
 	"time"
 )
 
-var dlClient = &http.Client{Timeout: 10 * time.Minute}
+var dlClient = &http.Client{
+	Timeout:   10 * time.Minute,
+	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment},
+}
 
 // AdoptiumAsset mirrors the real JSON shape from api.adoptium.net.
 type AdoptiumAsset struct {
@@ -71,6 +74,29 @@ func fetchVersionAssets(v string) ([]AdoptiumAsset, error) {
 	return out, nil
 }
 
+// mirrorURL constructs a Tsinghua mirror fallback for GitHub-blocked regions.
+func mirrorURL(link, name string) string {
+	if !strings.Contains(link, "github.com/adoptium/") {
+		return ""
+	}
+	parts := strings.Split(link, "/releases/download/")
+	if len(parts) != 2 {
+		return ""
+	}
+	maj := "21"
+	if strings.Contains(name, "-8") || strings.Contains(name, "jdk8") {
+		maj = "8"
+	} else if strings.Contains(name, "-17") || strings.Contains(name, "jdk17") {
+		maj = "17"
+	}
+	a := "x64"
+	if runtime.GOARCH == "arm64" || runtime.GOARCH == "aarch64" {
+		a = "aarch64"
+	}
+	return fmt.Sprintf("https://mirrors.tuna.tsinghua.edu.cn/Adoptium/%s/jdk/%s/%s/%s",
+		maj, a, runtime.GOOS, name)
+}
+
 // downloadWithRetry fetches a URL to a local file, retrying up to maxRetries
 // times with exponential backoff. On failure the temp file is cleaned up.
 func downloadWithRetry(url, destFile string, maxRetries int) error {
@@ -119,6 +145,7 @@ func DownloadJava(asset AdoptiumAsset, dest string) (string, error) {
 		return "", fmt.Errorf("没有适合当前系统 (%s/%s) 的 JDK 二进制", runtime.GOOS, runtime.GOARCH)
 	}
 	link := bin.Package.Link
+	name := bin.Package.Name
 
 	tmp, err := os.CreateTemp("", "jdk-*")
 	if err != nil {
@@ -128,8 +155,14 @@ func DownloadJava(asset AdoptiumAsset, dest string) (string, error) {
 	tmp.Close()
 	defer os.Remove(tmpName)
 
-	if err := downloadWithRetry(link, tmpName, 3); err != nil {
-		return "", fmt.Errorf("下载 JDK: %w", err)
+	dlErr := downloadWithRetry(link, tmpName, 2)
+	if dlErr != nil {
+		if mirror := mirrorURL(link, name); mirror != "" {
+			dlErr = downloadWithRetry(mirror, tmpName, 2)
+		}
+	}
+	if dlErr != nil {
+		return "", fmt.Errorf("下载 JDK 失败（原始地址 %s，可浏览器打开手动下载后放到对应目录）: %w", link, dlErr)
 	}
 
 	if err := os.MkdirAll(dest, 0o755); err != nil {
