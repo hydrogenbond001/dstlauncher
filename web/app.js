@@ -1473,7 +1473,7 @@ $('#downloadSteamcmd').addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dir }),
     });
-    const text = res.already ? 'steamcmd 已存在，未重复下载' : 'steamcmd 下载完成';
+    const text = res.already ? 'steamcmd 已存在，未重复下载' : 'steamcmd 下载完成，点「更新服务端」开始下载 DST 服务端';
     banner(text + '：' + (res.steamcmdDir || dir), true);
     await loadSettings();
   } catch (err) {

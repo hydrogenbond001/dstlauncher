@@ -94,8 +94,8 @@ func TestSteamJobSnapshotCarriesRoundInfo(t *testing.T) {
 }
 
 func TestSteamRoundPlanning(t *testing.T) {
-	if steamRoundBudget(true) != 2 || steamRoundBudget(false) != steamMaxRounds {
-		t.Fatal("a fresh install should get more attempts than an update")
+	if steamRoundBudget(true) != 1 || steamRoundBudget(false) != 2 {
+		t.Fatal("update = 1 round, fresh install = 2 rounds")
 	}
 	if steamRoundTimeout(true) != steamBootWindow {
 		t.Fatal("bootstrap must use the short window")

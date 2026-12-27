@@ -27,12 +27,12 @@ func steamServerInstalled(dir string) bool {
 	return err == nil
 }
 
-// steamRoundBudget gives a fresh install more attempts than a plain update.
+// steamRoundBudget: 2 rounds for a fresh install, 1 for a plain update.
 func steamRoundBudget(installed bool) int {
 	if installed {
-		return 2
+		return 1
 	}
-	return steamMaxRounds
+	return 2
 }
 
 // steamRoundTimeout is generous for the download round; bootstrap only lets
