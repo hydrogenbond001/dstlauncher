@@ -48,10 +48,9 @@ type steamJob struct {
 // steamcmd keeps its own progress lines terminated by \r only, so a first-time
 // install would look frozen. Lines are capped to keep memory sane.
 const (
-	steamLines      = 600
-	steamSnapLines  = 200
-	steamMaxRounds  = 3
-	steamBootWindow = 5 * time.Minute
+	steamLines     = 600
+	steamSnapLines = 200
+	steamMaxRounds = 3
 )
 
 func (j *steamJob) note(format string, args ...any) {
@@ -173,7 +172,7 @@ func (j *steamJob) finish(err error, installed bool) {
 	case installed:
 		j.success = true
 		if !sawSuccess {
-			j.addLocked("已在目录里检测到 Dedicated Server，按安装成功处理（首次运行时 SteamCMD 会自我更新并重启，Success! 那行常常丢在旧进程里）")
+			j.addLocked("已在目录里检测到 Dedicated Server，按安装成功处理")
 		}
 	case sawSuccess:
 		j.success = true

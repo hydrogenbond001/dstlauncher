@@ -1,9 +1,8 @@
-// SteamCMD's very first run updates and restarts itself: the child holding our
-// stdout pipe dies mid-flight, so the log stops early and "Success!" disappears
-// even though the download continues. An update therefore first checks whether
-// the dedicated server is on disk at all, lets steamcmd finish self-updating in
-// a short bootstrap round, then keeps feeding rounds until the app exists
-// (steamcmd resumes a partial download by itself).
+// SteamCMD's very first run updates and restarts itself, which can cut a round
+// short: the log stops early and "Success!" disappears even though the download
+// continues. An update therefore feeds app_update rounds until the app exists
+// (steamcmd resumes a partial download by itself) and trusts the on-disk app
+// over the Success! marker.
 package web
 
 import (
@@ -27,33 +26,30 @@ func steamServerInstalled(dir string) bool {
 	return err == nil
 }
 
-// steamRoundBudget: 2 rounds for a fresh install, 1 for a plain update.
+// steamRoundBudget gives a fresh install a few rounds so an interrupted first
+// run can resume; a plain update only needs one.
 func steamRoundBudget(installed bool) int {
 	if installed {
 		return 1
 	}
-	return 2
+	return steamMaxRounds
 }
 
-// steamRoundTimeout is generous for the download round; bootstrap only lets
-// steamcmd update itself.
-func steamRoundTimeout(bootstrap bool) time.Duration {
-	if bootstrap {
-		return steamBootWindow
-	}
-	return 40 * time.Minute
-}
+// steamRoundTimeout caps the download / validate round.
+const steamRoundTimeout = 40 * time.Minute
 
 // steamContinue decides whether another steamcmd round is worth starting. The
-// on-disk app wins over the Success! marker, which a self-update can swallow.
+// on-disk app wins over the Success! marker, which a self-update can swallow;
+// an interrupted fresh install gets another round, which resumes the download.
 func steamContinue(round, budget int, installed bool, err error) (bool, string) {
 	switch {
-	case err != nil:
-		return false, ""
 	case installed:
 		return false, ""
 	case round >= budget:
 		return false, ""
+	case err != nil:
+		return true, "第 " + strconv.Itoa(round) + " 轮未正常结束，继续第 " + strconv.Itoa(round+1) +
+			" 轮（steamcmd 会断点续传，已下载部分不会重来）"
 	default:
 		return true, "仍未检测到 Dedicated Server，继续第 " + strconv.Itoa(round+1) +
 			" 轮（steamcmd 会断点续传，已下载部分不会重来）"
@@ -74,34 +70,20 @@ func (s *Server) startSteamUpdate(exe, dir string) error {
 	if installed {
 		j.note("已检测到 Dedicated Server，直接校验更新")
 	} else {
-		j.note("未检测到 Dedicated Server（首次使用），先让 SteamCMD 完成自我更新，再下载服务端")
+		j.note("未检测到 Dedicated Server，开始下载服务端")
 	}
-	go s.runSteamUpdate(j, exe, dir, installed, budget)
+	go s.runSteamUpdate(j, exe, dir, budget)
 	return nil
 }
 
-// runSteamUpdate performs the bootstrap plus install/update rounds.
-func (s *Server) runSteamUpdate(j *steamJob, exe, dir string, installed bool, budget int) {
-	if !installed {
-		// Bootstrap: steamcmd updates itself here. Losing this round's tail is
-		// harmless because the app download has not started yet.
-		j.setRound(0, "引导")
-		if _, err := s.runSteamRound(j, exe, dir, []string{"+quit"}, steamRoundTimeout(true)); err != nil {
-			j.note("引导轮未正常结束（%v），仍继续尝试下载", err)
-		}
-		if steamServerInstalled(dir) {
-			j.note("Dedicated Server 已就绪")
-			j.finish(nil, true)
-			return
-		}
-		j.note("SteamCMD 已就绪，开始下载 / 校验")
-	}
+// runSteamUpdate runs install/update rounds until the app exists.
+func (s *Server) runSteamUpdate(j *steamJob, exe, dir string, budget int) {
 	var lastErr error
 	for round := 1; round <= budget; round++ {
 		j.setRound(round, "下载/校验")
 		sawSuccess, err := s.runSteamRound(j, exe, dir,
 			[]string{"+login", "anonymous", "+app_update", strconv.Itoa(dstAppID), "validate", "+quit"},
-			steamRoundTimeout(false))
+			steamRoundTimeout)
 		lastErr = err
 		nowInstalled := steamServerInstalled(dir)
 		cont, why := steamContinue(round, budget, nowInstalled, err)
@@ -111,14 +93,16 @@ func (s *Server) runSteamUpdate(j *steamJob, exe, dir string, installed bool, bu
 			j.note("第 %d 轮返回 Success!", round)
 		}
 		if !cont {
-			if err != nil {
-				j.finish(err, nowInstalled)
-				return
-			}
 			if nowInstalled {
 				j.note("Dedicated Server 已就绪")
+				j.finish(nil, true)
+				return
 			}
-			j.finish(nil, nowInstalled)
+			if err != nil {
+				j.finish(err, false)
+				return
+			}
+			j.finish(nil, false)
 			return
 		}
 		j.note("%s", why)

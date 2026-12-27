@@ -94,14 +94,11 @@ func TestSteamJobSnapshotCarriesRoundInfo(t *testing.T) {
 }
 
 func TestSteamRoundPlanning(t *testing.T) {
-	if steamRoundBudget(true) != 1 || steamRoundBudget(false) != 2 {
-		t.Fatal("update = 1 round, fresh install = 2 rounds")
+	if steamRoundBudget(true) != 1 || steamRoundBudget(false) != steamMaxRounds {
+		t.Fatal("update = 1 round, fresh install gets retries")
 	}
-	if steamRoundTimeout(true) != steamBootWindow {
-		t.Fatal("bootstrap must use the short window")
-	}
-	if steamRoundTimeout(false) <= steamBootWindow {
-		t.Fatal("the download round needs the long window")
+	if steamRoundTimeout <= time.Minute {
+		t.Fatal("a download round needs a generous window")
 	}
 	cases := []struct {
 		name      string
@@ -114,7 +111,9 @@ func TestSteamRoundPlanning(t *testing.T) {
 		{"fresh install continues", 1, 3, false, nil, true},
 		{"installed stops", 1, 3, true, nil, false},
 		{"budget spent stops", 3, 3, false, nil, false},
-		{"failure stops the loop", 1, 3, false, os.ErrClosed, false},
+		{"interrupted fresh install retries", 1, 3, false, os.ErrClosed, true},
+		{"failure on last round stops", 3, 3, false, os.ErrClosed, false},
+		{"error after install stops", 1, 3, true, os.ErrClosed, false},
 	}
 	for _, c := range cases {
 		cont, why := steamContinue(c.round, c.budget, c.installed, c.err)
@@ -130,10 +129,10 @@ func TestSteamRoundPlanning(t *testing.T) {
 	}
 }
 
-// TestSteamUpdateFirstRunBootsThenResumes drives the whole flow against a fake
+// TestSteamUpdateFirstRunDownloads drives the whole flow against a fake
 // steamcmd that mimics the real first run: progress printed with \r only, the
-// app appearing during the app_update round, and no "Success!" at all.
-func TestSteamUpdateFirstRunBootsThenResumes(t *testing.T) {
+// app appearing during the first app_update round, and no "Success!" at all.
+func TestSteamUpdateFirstRunDownloads(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake steamcmd script uses sh")
 	}
@@ -186,18 +185,21 @@ func TestSteamUpdateFirstRunBootsThenResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.TrimSpace(string(log))
-	if !strings.Contains(text, "+quit") || !strings.Contains(text, "+app_update 343050 validate") {
-		t.Fatalf("expected a bootstrap round then an app_update round, got:\n%s", text)
+	if !strings.Contains(text, "+app_update 343050 validate") {
+		t.Fatalf("expected a direct app_update round, got:\n%s", text)
 	}
-	if strings.Count(text, "\n") != 1 {
-		t.Fatalf("must stop as soon as the app exists, got:\n%s", text)
+	if strings.Contains(text, "\n") {
+		t.Fatalf("must start downloading directly in one round, got:\n%s", text)
 	}
 	joined := strings.Join(snapLines(snap), "\n")
 	if !strings.Contains(joined, "Updating 343050 - Downloading 55%") {
 		t.Fatalf("progress lines missing (the \\r bug): %q", joined)
 	}
-	if !strings.Contains(joined, "未检测到 Dedicated Server（首次使用）") || !strings.Contains(joined, "Dedicated Server 已就绪") {
+	if !strings.Contains(joined, "未检测到 Dedicated Server，开始下载服务端") || !strings.Contains(joined, "Dedicated Server 已就绪") {
 		t.Fatalf("expected the detection and ready notes, got: %q", joined)
+	}
+	if strings.Contains(joined, "引导") || strings.Contains(joined, "自我更新") {
+		t.Fatalf("bootstrap wording must be gone, got: %q", joined)
 	}
 	if _, kept := snap["phase"]; kept {
 		t.Fatalf("phase = %v, want dropped once finished", snap["phase"])

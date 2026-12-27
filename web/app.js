@@ -1380,7 +1380,7 @@ async function loadSteamStatus() {
       const label = st.rounds && st.round > 0 ? `第 ${st.round}/${st.rounds} 轮 ${stage}` : stage;
       status.textContent = `${label}中… ${st.elapsed || 0}s`;
       status.classList.add('warn');
-      status.title = '首次运行会先让 SteamCMD 自我更新，随后自动续跑下载';
+      status.title = '下载/校验中，steamcmd 会自动断点续传';
     } else if (st.success) {
       status.classList.add('ok-text');
       if (steamLogDismissed) {
@@ -1492,7 +1492,7 @@ $('#steamLog').addEventListener('scroll', () => {
 });
 
 $('#updateSteamcmd').addEventListener('click', async () => {
-  if (!confirm('将运行 steamcmd 更新 343050（首次会先让它自我更新，可能较久，期间请勿关闭），继续？')) return;
+  if (!confirm('将运行 steamcmd 更新 343050（未安装会自动下载服务端，可能较久，期间请勿关闭），继续？')) return;
   try {
     steamBusy = true;
     steamLogDismissed = false;

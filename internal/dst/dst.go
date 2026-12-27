@@ -253,7 +253,7 @@ func FindServer(steamcmdDir string) (installRoot, exe string, err error) {
 			}
 		}
 	}
-	return "", "", fmt.Errorf("未找到 Don't Starve Together Dedicated Server，请先用 steamcmd 安装 343050")
+	return "", "", fmt.Errorf("未找到服务器，请先点击“更新服务端”以安装饥荒服务端")
 }
 
 func serverExeCandidates() []string {
