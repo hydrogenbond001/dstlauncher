@@ -175,7 +175,8 @@ data/logs/panel.log             面板自身日志
 - **“已下载”判定**：以下位置都会查，避免“实际能用却显示未下载”：
   安装目录 `mods/workshop-<id>`（含符号链接）、配置的 steamcmd 目录、
   从安装目录反推的 `steamapps`、`libraryfolders.vdf` 登记的其它 Steam 库、
-  以及系统常见 Steam 前缀；目录需含 `modinfo.lua` 或至少一个文件才算下好。
+  以及系统常见 Steam 前缀（Linux 含 steamcmd 真正写入的 `~/Steam/steamapps`）；
+  目录需含 `modinfo.lua` 或至少一个文件才算下好。
 - 结果显示大小、订阅数（元数据接口限流时可能只有标题）；搜索失败会提示网络问题。
 - 下载仍走官方机制：写入 `dedicated_server_mods_setup.lua`，服务器下次启动时下载。
 
@@ -249,6 +250,18 @@ DST 顶部横栏：
    结尾的行现在也会逐条显示（最多保留 600 行、界面回看最近 200 行），
    往上滚动即可停住细看，滚回底部继续跟随；
 5. 完整输出始终追加写进 `data/logs/steamcmd.log`。
+
+服务端装到哪儿了（面板按磁盘结果找它，不用手填路径）：
+
+- Linux 上 `steamcmd.sh` 无论放在哪里，`+app_update 343050` 都把内容写进
+  `~/Steam/steamapps/common/Don't Starve Together Dedicated Server`；
+  Windows 才是写在 `<steamcmd 目录>/steamapps/common`；
+- 面板会依次检查 `<steamcmd 目录>/steamapps/common`、它上一级的 `steamapps/common`、
+  `~/Steam/steamapps/common`、`~/.steam/steam` 与 `~/.local/share/Steam`，
+  以及 `libraryfolders.vdf` 里登记的其它 Steam 库；仍找不到时错误信息会列出
+  **实际查过的目录**；
+- 可执行文件优先用 64 位（Linux `bin64/dontstarve_dedicated_server_nullrenderer_x64`，
+  Windows `bin64/..._x64.exe`），找不到才退回 32 位的 `bin/...nullrenderer`。
 
 同一时间只允许一个更新任务；每轮下载有 40 分钟上限，
 超时或中途退出面板都会结束当前轮，再点一次即从断点继续。
@@ -361,7 +374,7 @@ VERSION=0.2.1 ./build.sh
 | 双击后什么都没发生 | 看 `data/logs/panel.log`；若面板已在运行，第二次只打开已有面板，属正常 |
 | DST 启动报“集群目录不存在/没有 cluster.ini” | 选到 `Cluster_2` 这一层，不要选 `DoNotStarveTogether` 或 `bin64` |
 | 启动报“未设置 steamcmd 目录” | 在 DST 顶部横栏填目录并保存 |
-| 启动报“未找到 Don't Starve Together Dedicated Server” | 先点“更新服务端”安装 343050，或确认游戏在 `<steamcmd>/steamapps/common` 下 |
+| 启动报“未找到服务器，请先点击‘更新服务端’…” | 先点“更新服务端”装 343050。面板会查 `<steamcmd 目录>/steamapps/common`、Linux 上 steamcmd 真正写入的 `~/Steam/steamapps/common`、`~/.steam/steam`、`~/.local/share/Steam` 及 `libraryfolders.vdf` 里的其它库；错误信息里会列出实际查过的目录，装在别处就移进其中之一（或把 steamcmd 目录指到那个 Steam 根目录）。服务端实际装在 `<Steam 根>/steamapps/common/Don't Starve Together Dedicated Server` |
 | 更新状态长期“更新中” | steamcmd 可能在校验/下载；看下方日志，每轮超过 40 分钟会超时 |
 | 更新报 `cannot execute: required file not found`（退出码 127） | SteamCMD 是 32 位程序，宿主缺少 32 位运行库。安装：Ubuntu/Debian `sudo dpkg --add-architecture i386 && sudo apt-get update && sudo apt-get install -y libc6:i386 libstdc++6:i386`；Fedora/RHEL `sudo dnf install -y glibc.i686 libstdc++.i686`；Arch `sudo pacman -S lib32-glibc lib32-gcc-libs`（面板会按发行版直接给出该命令） |
 | DST 没识别到世界 | 世界目录里缺少 `server.ini`；面板只认带该文件的一级子目录 |

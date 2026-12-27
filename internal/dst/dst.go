@@ -229,31 +229,79 @@ func FindSteamCmd(dir string) (string, error) {
 	return "", fmt.Errorf("目录里没有 steamcmd.exe/steamcmd.sh: %s", dir)
 }
 
-// FindServer locates the dedicated server installed by steamcmd:
-// <steamcmd>/steamapps/common/Don't Starve Together Dedicated Server/...
+// FindServer locates the dedicated server installed by steamcmd. The app always
+// lands in <steamapps>/common/<game>, but steamapps is not always the one next
+// to steamcmd: on Linux steamcmd.sh downloads into ~/Steam/steamapps no matter
+// where the script lives, and a second Steam library can hold the install. Every
+// steamapps dir the panel knows about is therefore searched.
 func FindServer(steamcmdDir string) (installRoot, exe string, err error) {
 	steamcmdDir = strings.TrimSpace(steamcmdDir)
 	if steamcmdDir == "" {
 		return "", "", errors.New("未设置 steamcmd 目录")
 	}
-	roots := []string{steamcmdDir}
-	common := filepath.Join(steamcmdDir, "steamapps", "common")
-	if entries, err := os.ReadDir(common); err == nil {
-		for _, e := range entries {
-			if e.IsDir() && strings.Contains(strings.ToLower(e.Name()), "starve") {
-				roots = append(roots, filepath.Join(common, e.Name()))
-			}
-		}
+	// A steamcmd dir pointed straight at an install root still works.
+	if root, path, ok := installUnder(steamcmdDir); ok {
+		return root, path, nil
 	}
-	for _, root := range roots {
-		for _, rel := range serverExeCandidates() {
-			path := filepath.Join(root, filepath.FromSlash(rel))
-			if st, err := os.Stat(path); err == nil && !st.IsDir() {
+	commons := serverCommonDirs(steamcmdDir)
+	for _, common := range commons {
+		entries, err := os.ReadDir(common)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() || !strings.Contains(strings.ToLower(e.Name()), "starve") {
+				continue
+			}
+			if root, path, ok := installUnder(filepath.Join(common, e.Name())); ok {
 				return root, path, nil
 			}
 		}
 	}
-	return "", "", fmt.Errorf("未找到服务器，请先点击“更新服务端”以安装饥荒服务端")
+	// Name the directories that exist so a misplaced install is easy to spot.
+	var searched []string
+	for _, common := range commons {
+		if st, err := os.Stat(common); err == nil && st.IsDir() {
+			searched = append(searched, common)
+		}
+	}
+	if len(searched) == 0 {
+		searched = commons[:1]
+	}
+	return "", "", fmt.Errorf("未找到服务器，请先点击“更新服务端”以安装饥荒服务端（已查找：%s）",
+		strings.Join(searched, "、"))
+}
+
+// installUnder returns the server executable inside one install root.
+func installUnder(root string) (string, string, bool) {
+	for _, rel := range serverExeCandidates() {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			return root, path, true
+		}
+	}
+	return "", "", false
+}
+
+// serverCommonDirs lists every <steamapps>/common that may hold the server: the
+// configured steamcmd dir, the Steam root steamcmd really writes to (~/Steam on
+// Linux) and the libraries listed in libraryfolders.vdf.
+func serverCommonDirs(steamcmdDir string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = filepath.Clean(p)
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	add(filepath.Join(steamcmdDir, "steamapps", "common"))
+	for _, sa := range steamappsDirs("", steamcmdDir) {
+		add(filepath.Join(sa, "common"))
+	}
+	return out
 }
 
 func serverExeCandidates() []string {
@@ -264,9 +312,13 @@ func serverExeCandidates() []string {
 			"bin/dontstarve_dedicated_server_nullrenderer.exe",
 		}
 	}
+	// The 64-bit build is the one Klei tells Linux admins to run; the 32-bit
+	// binary is only a fallback (it needs 32-bit runtime libraries).
 	return []string{
-		"bin/dontstarve_dedicated_server_nullrenderer",
+		"bin64/dontstarve_dedicated_server_nullrenderer_x64",
 		"bin64/dontstarve_dedicated_server_nullrenderer",
+		"bin/dontstarve_dedicated_server_nullrenderer_x64",
+		"bin/dontstarve_dedicated_server_nullrenderer",
 	}
 }
 

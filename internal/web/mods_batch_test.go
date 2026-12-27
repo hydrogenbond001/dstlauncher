@@ -20,6 +20,11 @@ import (
 func newTestServer(t *testing.T) (*Server, string) {
 	t.Helper()
 	root := t.TempDir()
+	// The panel also searches the user's own Steam dirs (~/Steam, ~/.steam) for
+	// the server and workshop mods, so point HOME at the test root to keep a
+	// real install on the developer's machine out of the results.
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
 	paths, err := app.Init(root)
 	if err != nil {
 		t.Fatal(err)

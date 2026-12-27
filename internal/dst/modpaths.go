@@ -67,6 +67,10 @@ func steamappsDirs(installRoot, steamCmdDir string) []string {
 	if dir := strings.TrimSpace(steamCmdDir); dir != "" {
 		add(filepath.Join(dir, "steamapps"))
 		add(dir)
+		// steamcmd.sh is often unpacked inside the Steam root (…/Steam/steamcmd).
+		if parent := filepath.Dir(filepath.Clean(dir)); parent != "" && parent != dir {
+			add(filepath.Join(parent, "steamapps"))
+		}
 	}
 	// <steam>/steamapps/common/<game> -> walk up to the steamapps ancestor.
 	if root := strings.TrimSpace(installRoot); root != "" {
@@ -162,6 +166,9 @@ func defaultSteamAppsDirs() []string {
 			return nil
 		}
 		return []string{
+			// SteamCMD's own root on Linux: +app_update 343050 and workshop
+			// downloads land here even when steamcmd.sh lives elsewhere.
+			filepath.Join(home, "Steam", "steamapps"),
 			filepath.Join(home, ".steam", "steam", "steamapps"),
 			filepath.Join(home, ".local", "share", "Steam", "steamapps"),
 			"/usr/local/Steam/steamapps",

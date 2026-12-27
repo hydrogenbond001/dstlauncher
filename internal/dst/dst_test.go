@@ -3,6 +3,7 @@ package dst
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -153,6 +154,115 @@ func TestDetectShards(t *testing.T) {
 	}
 	if len(shards) != 2 || !shards[0].IsMaster || shards[0].Name != "Master" {
 		t.Fatalf("unexpected shards: %+v", shards)
+	}
+}
+
+// writeServerExe creates one install root holding the preferred server binary.
+func writeServerExe(t *testing.T, root string) string {
+	t.Helper()
+	exe := filepath.Join(root, filepath.FromSlash(serverExeCandidates()[0]))
+	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return exe
+}
+
+// isolateHome keeps the per-user Steam dirs out of these tests: a real
+// ~/Steam/steamapps install on the machine would otherwise answer the search.
+func isolateHome(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("default Steam dirs are fixed paths on Windows")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	return home
+}
+
+// The reported bug: on Linux steamcmd.sh downloads into ~/Steam/steamapps even
+// when it lives somewhere else, so a server installed that way was invisible and
+// the panel kept saying 未找到服务器.
+func TestFindServerUnderHomeSteam(t *testing.T) {
+	home := isolateHome(t)
+	game := filepath.Join(home, "Steam", "steamapps", "common", "Don't Starve Together Dedicated Server")
+	exe := writeServerExe(t, game)
+	steamcmdDir := filepath.Join(home, "panel", "data", "steamcmd")
+	if err := os.MkdirAll(steamcmdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	root, path, err := FindServer(steamcmdDir)
+	if err != nil {
+		t.Fatalf("FindServer: %v", err)
+	}
+	if root != game || path != exe {
+		t.Fatalf("FindServer = (%q, %q), want (%q, %q)", root, path, game, exe)
+	}
+}
+
+// steamcmd unpacked inside a Steam root (…/Steam/steamcmd) installs next to it.
+func TestFindServerUnderParentSteamApps(t *testing.T) {
+	home := isolateHome(t)
+	steamRoot := filepath.Join(home, "Steam")
+	steamcmdDir := filepath.Join(steamRoot, "steamcmd")
+	if err := os.MkdirAll(steamcmdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	game := filepath.Join(steamRoot, "steamapps", "common", "Don't Starve Together Dedicated Server")
+	exe := writeServerExe(t, game)
+
+	root, path, err := FindServer(steamcmdDir)
+	if err != nil {
+		t.Fatalf("FindServer: %v", err)
+	}
+	if root != game || path != exe {
+		t.Fatalf("FindServer = (%q, %q), want (%q, %q)", root, path, game, exe)
+	}
+}
+
+// A second Steam library listed in libraryfolders.vdf can hold the server too.
+func TestFindServerInSecondLibrary(t *testing.T) {
+	isolateHome(t)
+	base := t.TempDir()
+	steamcmdDir := filepath.Join(base, "steamcmd")
+	lib := filepath.Join(base, "lib2")
+	game := filepath.Join(lib, "steamapps", "common", "Don't Starve Together Dedicated Server")
+	exe := writeServerExe(t, game)
+
+	if err := os.MkdirAll(filepath.Join(steamcmdDir, "steamapps", "common"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Forward-slash paths keep the vdf readable on both platforms.
+	vdf := `"libraryfolders"` + "\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"" + filepath.ToSlash(lib) + "\"\n\t}\n}\n"
+	if err := os.WriteFile(filepath.Join(steamcmdDir, "steamapps", "libraryfolders.vdf"), []byte(vdf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	root, path, err := FindServer(steamcmdDir)
+	if err != nil {
+		t.Fatalf("FindServer: %v", err)
+	}
+	if root != game || path != exe {
+		t.Fatalf("FindServer = (%q, %q), want (%q, %q)", root, path, game, exe)
+	}
+}
+
+func TestFindServerReportsSearchedDirs(t *testing.T) {
+	isolateHome(t)
+	steamcmdDir := t.TempDir()
+	empty := filepath.Join(steamcmdDir, "steamapps", "common")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := FindServer(steamcmdDir)
+	if err == nil {
+		t.Fatal("expected an error for an empty install")
+	}
+	if !strings.Contains(err.Error(), "未找到服务器") || !strings.Contains(err.Error(), empty) {
+		t.Fatalf("error should name the searched dir, got: %v", err)
 	}
 }
 
