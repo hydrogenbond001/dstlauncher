@@ -58,6 +58,9 @@ func steamContinue(round, budget int, installed bool, err error) (bool, string) 
 
 // startSteamUpdate claims the single job slot and kicks off the rounds.
 func (s *Server) startSteamUpdate(exe, dir string) error {
+	if interp, missing := steamcmdMissingLoader(dir); missing {
+		return errors.New(steamMissingLoaderHint(interp))
+	}
 	j := s.steam
 	lf, _ := os.OpenFile(filepath.Join(s.paths.Logs, "steamcmd.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	installed := steamServerInstalled(dir)

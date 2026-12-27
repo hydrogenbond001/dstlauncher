@@ -1587,6 +1587,10 @@ func (s *Server) handleSteamCmdTest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "%v", err)
 		return
 	}
+	if interp, missing := steamcmdMissingLoader(dir); missing {
+		fail(w, http.StatusBadRequest, "%s", steamMissingLoaderHint(interp))
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := unit.CommandContext(ctx, exe, []string{"+quit"}, dir)

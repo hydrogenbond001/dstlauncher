@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -229,4 +230,77 @@ func snapLines(snap map[string]any) []string {
 		return lines
 	}
 	return nil
+}
+
+// writeTinyELF writes a minimal ELF64 executable whose only program header
+// declares the given PT_INTERP, enough for debug/elf to read it back.
+func writeTinyELF(t *testing.T, path, interp string) {
+	t.Helper()
+	const ehdr, phdr = 64, 56
+	buf := make([]byte, ehdr+phdr)
+	copy(buf, []byte{0x7f, 'E', 'L', 'F', 2, 1, 1}) // ELF64, little-endian
+	binary.LittleEndian.PutUint16(buf[16:], 2)      // ET_EXEC
+	binary.LittleEndian.PutUint16(buf[18:], 62)     // EM_X86_64
+	binary.LittleEndian.PutUint32(buf[20:], 1)      // version
+	binary.LittleEndian.PutUint64(buf[32:], ehdr)   // e_phoff
+	binary.LittleEndian.PutUint16(buf[52:], ehdr)   // e_ehsize
+	binary.LittleEndian.PutUint16(buf[54:], phdr)   // e_phentsize
+	binary.LittleEndian.PutUint16(buf[56:], 1)      // e_phnum
+	ph := buf[ehdr:]
+	binary.LittleEndian.PutUint32(ph[0:], 3)                      // PT_INTERP
+	binary.LittleEndian.PutUint32(ph[4:], 4)                      // PF_R
+	binary.LittleEndian.PutUint64(ph[8:], ehdr+phdr)              // p_offset
+	binary.LittleEndian.PutUint64(ph[32:], uint64(len(interp)+1)) // p_filesz
+	binary.LittleEndian.PutUint64(ph[40:], uint64(len(interp)+1)) // p_memsz
+	binary.LittleEndian.PutUint64(ph[48:], 1)                     // p_align
+	buf = append(buf, append([]byte(interp), 0)...)
+	if err := os.WriteFile(path, buf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSteamMissingLoaderDetection(t *testing.T) {
+	dir := t.TempDir()
+	if _, missing := steamcmdMissingLoader(dir); missing {
+		t.Fatal("no linux32 binary must not count as a loader problem")
+	}
+	binDir := filepath.Join(dir, "linux32")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTinyELF(t, filepath.Join(binDir, "steamcmd"), "/nonexistent/ld-linux.so.2")
+	interp, missing := steamcmdMissingLoader(dir)
+	if !missing || interp != "/nonexistent/ld-linux.so.2" {
+		t.Fatalf("interp=%q missing=%v, want the missing loader", interp, missing)
+	}
+	existing := filepath.Join(dir, "ld.so")
+	if err := os.WriteFile(existing, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeTinyELF(t, filepath.Join(binDir, "steamcmd"), existing)
+	if interp, missing := steamcmdMissingLoader(dir); missing {
+		t.Fatalf("present loader reported missing (interp=%q)", interp)
+	}
+	hint := steamMissingLoaderHint("/nonexistent/ld-linux.so.2")
+	if !strings.Contains(hint, "/nonexistent/ld-linux.so.2") || !strings.Contains(hint, "更新服务端") {
+		t.Fatalf("hint = %q", hint)
+	}
+}
+
+func TestSteamLibHint(t *testing.T) {
+	cases := []struct{ osRelease, want string }{
+		{"ID=ubuntu\nID_LIKE=debian\n", "libc6:i386"},
+		{"ID=\"debian\"\n", "libc6:i386"},
+		{"ID=fedora\n", "glibc.i686"},
+		{"ID=\"centos\"\nID_LIKE=\"rhel fedora\"\n", "glibc.i686"},
+		{"ID=arch\n", "lib32-glibc"},
+		{"ID=\"opensuse-leap\"\nID_LIKE=\"suse\"\n", "glibc-32bit"},
+		{"ID=alpine\n", "Alpine"},
+		{"", "libc6:i386"},
+	}
+	for _, c := range cases {
+		if got := steamLibHint(osReleaseIDs(c.osRelease)); !strings.Contains(got, c.want) {
+			t.Errorf("os-release %q -> %q, want contains %q", c.osRelease, got, c.want)
+		}
+	}
 }

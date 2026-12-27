@@ -349,6 +349,7 @@ VERSION=0.2.1 ./build.sh
 | 启动报“未设置 steamcmd 目录” | 在 DST 顶部横栏填目录并保存 |
 | 启动报“未找到 Don't Starve Together Dedicated Server” | 先点“更新服务端”安装 343050，或确认游戏在 `<steamcmd>/steamapps/common` 下 |
 | 更新状态长期“更新中” | steamcmd 可能在校验/下载；看下方日志，每轮超过 40 分钟会超时 |
+| 更新报 `cannot execute: required file not found`（退出码 127） | SteamCMD 是 32 位程序，宿主缺少 32 位运行库。安装：Ubuntu/Debian `sudo dpkg --add-architecture i386 && sudo apt-get update && sudo apt-get install -y libc6:i386 libstdc++6:i386`；Fedora/RHEL `sudo dnf install -y glibc.i686 libstdc++.i686`；Arch `sudo pacman -S lib32-glibc lib32-gcc-libs`（面板会按发行版直接给出该命令） |
 | DST 没识别到世界 | 世界目录里缺少 `server.ini`；面板只认带该文件的一级子目录 |
 | DST 停止后还有进程 | 发送 `c_shutdown()` 后 10s 仍存活会杀进程树；若分片不读 stdin，直接走强杀 |
 | 日志 `databundles/*.zip skipped` 且 `main.lua` 加载失败 | 工作目录必须是对应 `bin`/`bin64`（0.5.2 起已按 exe 所在目录启动） |
