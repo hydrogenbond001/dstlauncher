@@ -313,6 +313,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dst/{id}/mods", s.handleModsGet)
 	mux.HandleFunc("PATCH /api/dst/{id}/mods/{mod}", s.handleModsUpdate)
 	mux.HandleFunc("PATCH /api/dst/{id}/mods", s.handleModsBatch)
+	mux.HandleFunc("POST /api/dst/{id}/mods/sync", s.handleModsSyncSave)
 	mux.HandleFunc("GET /api/mods/setup", s.handleSetupGet)
 	mux.HandleFunc("POST /api/mods/setup", s.handleSetupAdd)
 	mux.HandleFunc("DELETE /api/mods/setup/{id}", s.handleSetupRemove)
@@ -1026,6 +1027,10 @@ func (s *Server) handleDSTCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "save instance: %v", err)
 		return
 	}
+	// A freshly registered 存档 brings its mods along: they land in the download
+	// list and in each shard's modoverrides.lua instead of having to be copied
+	// by hand. Failures are logged, never fatal.
+	s.syncSaveModsAuto(p)
 	writeJSON(w, http.StatusOK, s.dstView(p))
 }
 
@@ -1256,6 +1261,10 @@ func (s *Server) startDST(p store.DSTProfile) error {
 	if busy := busyUDPPorts(ports); len(busy) > 0 {
 		return fmt.Errorf("UDP 端口已被占用: %v（可能旧服务器还在运行，先在任务管理器结束它）", busy)
 	}
+
+	// The 存档 knows which mods the world was generated with; pull them into the
+	// download list and the shard modoverrides before the server reads them.
+	s.syncSaveModsAuto(p)
 
 	_, exe, err := dstpkg.FindServer(s.paths.Settings.SteamCmdDir)
 	if err != nil {

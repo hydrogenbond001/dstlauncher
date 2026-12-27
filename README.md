@@ -17,7 +17,7 @@
 | frp 实例 | 创建 / 启动 / 停止 / 重启 / 删除；表单编辑常用参数，**或导入已有 TOML**（按顶层键判定 frpc/frps，缺 `webServer` 可自动补），配置页直接改 TOML，保存前跑 `verify`，通过后热重载运行中的 frpc |
 | frp 观测 | 一键打开 frp 原生 dashboard；子进程日志（去 ANSI）；frpc `/api/status`、frps `/api/v2/proxies` |
 | DST | 指定集群目录即自动识别 `Master`/`Caves`；或新建集群（`cluster.ini` / `cluster_token.txt`，名称与目录冲突自动进位）；停止发 `c_shutdown()`；**日志页内置游戏内控制台终端**（向分片 stdin 写 Lua 指令并回显输出）；只读写常用配置项，不动其它键 |
-| Mods | 免 Key 搜索 Steam 工坊（支持中文）→ 写 `dedicated_server_mods_setup.lua` 下载；按分片勾选启用写 `modoverrides.lua`（保留 `configuration_options` 并备份）；支持批量启用/禁用；自动判定是否已下载 |
+| Mods | 免 Key 搜索 Steam 工坊（支持中文）→ 写 `dedicated_server_mods_setup.lua` 下载；按分片勾选启用写 `modoverrides.lua`（保留 `configuration_options` 并备份）；支持批量启用/禁用；自动判定是否已下载；**从存档同步 Mod**（读各分片 `modoverrides.lua` 与存档 `modindex`，接入集群时 / 每次启动前自动把 Mod 补进下载列表并按分片启用，已禁用的条目不会被动启用） |
 | 服务端更新 | **steamcmd 目录默认 `data/steamcmd`**（未配置时自动使用）；一键下载 SteamCMD 并执行 `app_update 343050 validate`；**直接开始下载/校验，按磁盘结果自动续跑**，进度按轮次显示、`\r` 进度行逐条可见 |
 | 桌面体验 | Windows GUI 构建无黑框，托盘菜单；实例进程均无窗口启动；重复双击只打开已运行的面板；单条关闭流程（停全部实例 → 退出） |
 | 开机自启 | 只注册**一条**系统启动项（Windows 当前用户注册表 Run / Linux systemd 系统或用户单元），再按实例勾选的 `autoStart` 逐个拉起 |
@@ -108,7 +108,7 @@ frpc/frps 与 DST 的 master/caves 都只是它的 adapter。
 
 已实现：frp / DST 两类实例的全生命周期、TOML 编辑 + 校验 + 热重载、**导入已有 TOML**、
 日志与状态、dashboard 跳转、DST 集群接入与新建、**DST 游戏内控制台终端**、
-Mods 管理与批量启停、steamcmd 更新（默认装在 `data/steamcmd`）、
+Mods 管理与批量启停、**从存档同步 Mod**、steamcmd 更新（默认装在 `data/steamcmd`）、
 开机自启、单文件分发、Windows 托盘 / 单实例 / 统一退出。
 
 暂未支持：实例级崩溃自动重启与退避、启动前端口占用预检（仅表单提示）、

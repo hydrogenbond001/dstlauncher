@@ -672,7 +672,7 @@ function renderMods(data) {
     ? `<p class="small warn">下载列表不可用：${esc(data.setupError)}</p>`
     : '';
   if (!(data.mods || []).length) {
-    wrap.innerHTML = warning + '<p class="empty">还没有 Mod。用右上角“Mods”搜索并加入下载列表。</p>';
+    wrap.innerHTML = warning + '<p class="empty">还没有 Mod。用右上角“Mods”搜索并加入下载列表，或点“从存档同步 Mod”。</p>';
     updateModsSelCount();
     return;
   }
@@ -779,6 +779,39 @@ $('#modsSelectAll').addEventListener('change', (e) => {
 });
 $('#modsEnableSel').addEventListener('click', () => applyModsBatch(true));
 $('#modsDisableSel').addEventListener('click', () => applyModsBatch(false));
+
+// The 存档 (shard modoverrides.lua + the world save's modindex) is the source of
+// truth for which mods a world needs; the panel also does this on register and
+// before every start, the button just makes it visible.
+async function syncModsFromSave() {
+  if (current.kind !== 'dst') return;
+  const btn = $('#modsSyncSave');
+  btn.disabled = true;
+  banner('正在扫描存档里的 Mod…');
+  try {
+    const res = await api(`/api/dst/${current.id}/mods/sync`, { method: 'POST' });
+    modsData = res.mods;
+    renderMods(modsData);
+    const addedSetup = (res.addedSetup || []).length;
+    const addedOverrides = Object.values(res.addedOverrides || {}).reduce((n, ids) => n + ids.length, 0);
+    let msg;
+    if (addedSetup || addedOverrides) {
+      msg = `已从存档同步：下载列表 +${addedSetup}，分片启用 +${addedOverrides}，重启服务器后生效`;
+    } else if (!res.found) {
+      msg = '存档里没有找到 Mod 记录';
+    } else {
+      msg = `存档里的 ${res.found} 个 Mod 都已经在下载列表和分片配置里`;
+    }
+    const warn = (res.warnings || [])[0];
+    banner(warn ? `${msg}（${warn}）` : msg, !warn);
+  } catch (err) {
+    banner('同步失败：' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('#modsSyncSave').addEventListener('click', syncModsFromSave);
 
 /* ---- global mods / Steam workshop ---- */
 

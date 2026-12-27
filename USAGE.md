@@ -158,6 +158,20 @@ data/logs/panel.log             面板自身日志
   - 批量范围会自动收敛到该集群真实存在的分片；
   - 勾选写入对应分片的 `modoverrides.lua`，已有配置项原样保留；
   - 修改前自动备份 `.bak-时间`，改完需重启服务器。
+- **从存档同步 Mod**（把存档里记录的 Mod 自动加到服务器，不用手抄 ID）：
+  - 面板把集群目录当成 Mod 来源，读两处记录：每个分片的 `modoverrides.lua`，
+    以及世界存档保存世界时写下的 `<分片>/save/session/<会话>/<分片>/modindex`
+    （每行/每个字符串 `workshop-<id>`）；
+  - 同步动作：**该分片还没列出的**存档 Mod 会被补进它的 `modoverrides.lua`
+    并设为启用；整个集群出现过的所有 Mod 都会补进下载列表
+    `dedicated_server_mods_setup.lua`（已存在的不重复写，`configuration_options` 原样保留）；
+  - **不会反手改你的选择**：已经存在且 `enabled = false` 的条目只补下载、不启用；
+  - 触发时机：**接入已有集群时**和**每次启动 / 重启服务器前**自动执行；
+    也可以点 Mods 页工具条的“从存档同步 Mod”立刻执行
+    （`POST /api/dst/{id}/mods/sync`，返回 `found` / `addedSetup` / `addedOverrides`，
+    之后按返回里的 `mods` 刷新列表）；
+  - 每次写入同样留 `.bak-时间` 备份；自动同步会在实例启动日志里留一行
+    `[panel] … 已从存档同步 Mod：下载列表 +N…`（详情 → 日志可见）。
 - **“已下载”判定**：以下位置都会查，避免“实际能用却显示未下载”：
   安装目录 `mods/workshop-<id>`（含符号链接）、配置的 steamcmd 目录、
   从安装目录反推的 `steamapps`、`libraryfolders.vdf` 登记的其它 Steam 库、
